@@ -59,12 +59,16 @@ else
   QAIC_CMAKE_ARG=""
 fi
 
+echo "cmake configure (mode: $S23_FASTRPC_MODE) ..."
 cmake -B build -S . \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   $QAIC_CMAKE_ARG
-cmake --build build -j
+JOBS=$(nproc 2>/dev/null || echo 4)
+[ "$JOBS" -gt 8 ] && JOBS=8
+echo "cmake build -j$JOBS ..."
+cmake --build build -j "$JOBS"
 
 echo
 echo "android build ok (mode: $S23_FASTRPC_MODE):"
