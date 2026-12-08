@@ -22,13 +22,13 @@ echo "building + running the spike end-to-end in --local mode (fixture -> dispat
 mkdir -p build-host
 cc -O2 -Wall -Wextra -Werror -std=gnu11 -DS23_HOST_TEST \
     -I app/src/main/cpp -I ../hexagon/skel \
-    -c ../hexagon/skel/s23_skel.c -o build-host/s23_skel.o
+    -c ../hexagon/skel/s23_impl.c -o build-host/s23_impl.o
 $CC -O2 -Wall -Wextra -Werror -std=c++17 \
     -I app/src/main/cpp -I ../hexagon/skel \
     -o build-host/s23_spike_local \
-    app/src/main/cpp/s23_spike.cpp build-host/s23_skel.o -lm
+    app/src/main/cpp/s23_spike.cpp build-host/s23_impl.o -lm
 ./build-host/s23_spike_local --local --parity
 ./build-host/s23_spike_local --local --ping 20
 ./build-host/s23_spike_local --local --gemm 12 128 3
 ./build-host/s23_spike_local --local --gdn 2 8
-echo "ok: local-dispatch spike parity passes (device FastRPC path remains UNVERIFIED)"
+echo "ok: LOCAL_REFERENCE spike parity passes (device FastRPC path remains UNVERIFIED)"

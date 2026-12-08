@@ -9,11 +9,18 @@
  *               --parity runs it on the phone and returns the JSON for measurements/)
  *
  * Backends (see s23_rpc.h):
- *   default            local dispatch on host (s23_skel.c in-process) -- CI-verifiable
- *   --fastrpc URI      real FastRPC to the DSP skel (device; UNVERIFIED until run on HW)
+ *   default      LOCAL_REFERENCE: in-process dispatch on host (s23_impl.c) -- CI-verifiable
+ *                ONLY. Never FastRPC, never device evidence.
+ *   --fastrpc    the real device path: QAIC-generated stub (s23_stub.c) -> libs23_skel.so,
+ *                opened with the generated URI (s23_URI "&_dom=cdsp"; never a hand-made
+ *                "file://...:/s23_invoke"). Requests unsigned-PD offload first via
+ *                remote_session_control(DSPRPC_CONTROL_UNSIGNED_MODULE) and RECORDS the
+ *                return code; an unavailable unsigned PD is a policy failure that STOPS
+ *                the run with an actionable message (no root/remount workaround).
  *
  * The spike NEVER reports a fabricated measurement: a zero-cycle response aborts the
- * affected check with S23_ERR_NO_CYCLES semantics.
+ * affected check with S23_ERR_NO_CYCLES semantics. Device status is UNVERIFIED until a
+ * real S23 run produces raw evidence (DEVICE_READINESS.md).
  */
 #include <math.h>
 #include <stdio.h>
@@ -25,6 +32,23 @@
 #include "../../../../../hexagon/kernels/s23_fixture.h"
 
 static int failures = 0;
+long unsigned_pd_rc = -9999;          /* recorded rc of the unsigned-PD request (-9999 = not requested) */
+static const char *backend_name = "local-reference";
+
+#if defined(S23_HAVE_FASTRPC)
+/* Unsigned PD request: run the unmodified skel from adb shell without signing.
+ * Follows the SDK "request signature-free offload" sample: remote_session_control with
+ * DSPRPC_CONTROL_UNSIGNED_MODULE for CDSP_DOMAIN_ID, BEFORE s23_open. Verified against
+ * public fastrpc sources (qualcomm/fastrpc inc/remote.h). */
+static int request_unsigned_pd(void) {
+  struct remote_rpc_control_unsigned_module p;
+  memset(&p, 0, sizeof p);
+  p.domain = CDSP_DOMAIN_ID;
+  p.enable = 1;
+  unsigned_pd_rc = (long)remote_session_control(DSPRPC_CONTROL_UNSIGNED_MODULE, &p, sizeof p);
+  return (int)unsigned_pd_rc;
+}
+#endif
 
 static double now_ms(void) {
   struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -123,7 +147,10 @@ static int gdn_check(s23_rpc_t *rpc, uint32_t nh, uint32_t dk, double *err_out, 
 
 static void usage(void) {
   fprintf(stderr,
-    "usage: s23_spike [--fastrpc URI | --local] <command> [args]\n"
+    "usage: s23_spike [--fastrpc | --local] <command> [args]\n"
+    "  --fastrpc             real FastRPC via the generated stub (s23_URI \"&_dom=cdsp\");\n"
+    "                        requests unsigned-PD offload first and records its return code\n"
+    "  --local               LOCAL_REFERENCE in-process dispatch (host tests only)\n"
     "  --ping [iters]        round-trip latency + DSP cycles (default 100)\n"
     "  --gemm rows K m       int4 GEMM on a seeded fixture vs reference\n"
     "  --gdn nh dk           GDN step on a seeded fixture vs reference\n"
@@ -132,20 +159,38 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
   s23_rpc_t rpc;
-  const char *uri = "file://s23_skel.so:/s23_invoke";
   int use_fastrpc = 0, argi = 1;
-  if (argi < argc && !strcmp(argv[argi], "--fastrpc")) { use_fastrpc = 1; uri = argv[++argi]; argi++; }
+  if (argi < argc && !strcmp(argv[argi], "--fastrpc")) { use_fastrpc = 1; argi++; }
   else if (argi < argc && !strcmp(argv[argi], "--local")) { argi++; }
 #if defined(S23_HAVE_FASTRPC)
-  (void)use_fastrpc;
+  if (use_fastrpc) backend_name = "fastrpc-generated-stub";
+  /* unsigned PD first: record the return code; an unavailable unsigned PD stops the run */
+  if (use_fastrpc && request_unsigned_pd() != 0) {
+    printf("{\"unsigned_pd_rc\":%ld,\"requested_domain\":\"cdsp\",\"enabled\":false}\n", unsigned_pd_rc);
+    fprintf(stderr,
+      "error: unsigned-PD offload request failed (remote_session_control "
+      "DSPRPC_CONTROL_UNSIGNED_MODULE returned %ld).\n"
+      "This is a device policy/firmware limitation on this unit or build -- do NOT root "
+      "or remount to hide it.\n"
+      "Record this return code as the FastRPC bring-up result and see DEVICE_READINESS.md "
+      "(unsigned PD section): the options are a signed skel via the SDK signing flow, a\n"
+      "test device/Engineering build that permits unsigned PD, or a supported backend.\n",
+      unsigned_pd_rc);
+    return 5;
+  }
+  if (use_fastrpc) printf("{\"unsigned_pd_rc\":%ld,\"requested_domain\":\"cdsp\",\"enabled\":true}\n", unsigned_pd_rc);
 #else
   if (use_fastrpc) {
-    fprintf(stderr, "error: this binary was built without S23_HAVE_FASTRPC (local dispatch only)\n");
+    fprintf(stderr, "error: this binary was built without S23_HAVE_FASTRPC "
+                    "(LOCAL_REFERENCE host build only)\n");
     return 2;
   }
 #endif
-  if (s23_rpc_open(&rpc, uri) != 0) {
-    fprintf(stderr, "error: cannot open FastRPC session to %s (is the skel installed? see deploy_spike.sh)\n", uri);
+  /* the URI is GENERATED (s23_URI from s23.idl); never a hand-written
+   * "file://<so>:/<symbol>" string (enforced by android/tests/no_manual_abi_test.sh) */
+  if (s23_rpc_open(&rpc, s23_URI "&_dom=cdsp") != 0) {
+    fprintf(stderr, "error: cannot open FastRPC session to %s (is libs23_skel.so installed? "
+                    "see deploy_spike.sh)\n", s23_URI "&_dom=cdsp");
     return 2;
   }
   if (argi >= argc) { usage(); return 1; }
@@ -185,9 +230,11 @@ int main(int argc, char **argv) {
     rc |= ping_bench(&rpc, 100, &rtt, &pcyc);
     rc |= gemm_check(&rpc, 12, 128, 3, &gerr, &gcyc);
     rc |= gdn_check(&rpc, 2, 8, &derr, &dcyc);
-    printf("{\"schema\":\"s23-spike-parity\",\"ping_rtt_ms\":%.4f,\"ping_cycles\":%llu,"
+    printf("{\"schema\":\"s23-spike-parity\",\"backend\":\"%s\",\"unsigned_pd_rc\":%ld,"
+           "\"ping_rtt_ms\":%.4f,\"ping_cycles\":%llu,"
            "\"gemm_max_abs_err\":%.3e,\"gemm_cycles\":%llu,"
            "\"gdn_max_abs_err\":%.3e,\"gdn_cycles\":%llu,\"rc\":%d}\n",
+           backend_name, unsigned_pd_rc,
            rtt, (unsigned long long)pcyc, gerr, (unsigned long long)gcyc,
            derr, (unsigned long long)dcyc, rc);
     if (rc != 0 || gerr > 1e-5 || derr > 1e-5) { s23_rpc_close(&rpc); return 4; }

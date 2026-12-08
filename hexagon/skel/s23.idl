@@ -1,16 +1,33 @@
-/* s23.idl -- FastRPC interface for the s23 skel (minimum Hexagon slice).
+/* s23.idl -- THE single source of truth for the CPU<->DSP FastRPC ABI.
  *
- * One method: hand the skel a shared rpcmem buffer carrying the request at its head and
- * the response at its tail (see s23_iface.h). qaic-idl generates the CPU stub and the DSP
- * skel glue; the skel-side entry body lives in s23_skel.c (__QAIC_SKEL(s23_invoke)).
+ * QAIC compiles this file into the CPU stub, the DSP skel, the shared header, the
+ * open/close methods, and the URI macro:
  *
- *   qaic-idl -I $HEXAGON_SDK_ROOT/incs -mdll -o gen s23.idl   (see ../build_skel.sh)
+ *   s23.h          shared declarations (s23_open/s23_close/s23_invoke + s23_URI)
+ *   s23_stub.c     CPU-side marshalling (compiled into the Android executable ONLY)
+ *   s23_skel.c     DSP-side dispatch/marshalling (compiled into libs23_skel.so ONLY)
  *
- * UNVERIFIED: requires the Hexagon SDK 6.7 toolchain (qaic-idl) to build.
+ *   qaic -mdll -I <dir with AEEStdDef.idl + remote.idl> -o gen s23.idl
+ *   (see ../build_skel.sh and android/CMakeLists.txt; generated files are NOT checked in)
+ *
+ * `inrout` is QAIC's supported replacement for the OMG `inout` form (traditional
+ * [in, out]/inout is not the supported Qualcomm IDL form). A `sequence<octet>` marshals
+ * as a pointer plus an element count that equals the byte count for octets.
+ *
+ * The buffer's INSIDE protocol (s23_iface.h: request header at offset 0, response header
+ * at the tail, payload offsets) is unchanged and defined once in s23_iface.h.
+ *
+ * Verified against public QAIC sources (qualcomm/QAIC) and remote.idl (qualcomm/fastrpc):
+ *   - interface inheritance from remote_handle64 generates s23_open/s23_close;
+ *   - the generated URI macro is s23_URI = "file:///libs23_skel.so?s23_skel_handle_invoke..." ;
+ *   - open() takes `s23_URI "&_dom=cdsp"` (never append ":/s23_invoke").
  */
-interface s23
-{
-  /** buf: [in, out] sequence carrying s23_req_hdr_t at offset 0 and s23_resp_hdr_t at
-   *  the tail; len >= sizeof(s23_req_hdr_t) + sizeof(s23_resp_hdr_t), 64-byte aligned. */
-  int32 invoke([in, out] sequence<octet> buf);
+#include "AEEStdDef.idl"
+#include "remote.idl"
+
+interface s23 : remote_handle64 {
+  /** buf: the shared buffer carrying s23_req_hdr_t at offset 0 and s23_resp_hdr_t at the
+   *  tail; len >= sizeof(s23_req_hdr_t) + sizeof(s23_resp_hdr_t), payload offsets
+   *  64-byte aligned (see s23_iface.h). */
+  long invoke(inrout sequence<octet> buf);
 };
