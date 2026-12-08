@@ -39,6 +39,17 @@ enum {
   S23_ERR_ALIGN     = -5,
   S23_ERR_SHAPE     = -6,
   S23_ERR_NO_CYCLES = -10,
+  S23_ERR_KERNEL    = -11,  /* requested kernel backend is not available (never
+                             * silently substituted; see s23_kernel_select.h)     */
+};
+
+/* kernel backend selection (brief PR 7.1): explicit and recorded in BOTH headers.
+ * Default is SCALAR -- the correctness reference, always available. HVX/HMX report
+ * S23_ERR_KERNEL until their kernels carry device evidence (s23_kernel_select.h). */
+enum {
+  S23_KERNEL_SCALAR = 0,
+  S23_KERNEL_HVX    = 1,
+  S23_KERNEL_HMX    = 2,
 };
 
 enum { S23_MAGIC = 0x53323331u };     /* "S231" */
@@ -53,14 +64,15 @@ typedef struct {
   uint32_t magic;      /* S23_MAGIC */
   uint32_t op;         /* S23_OP_*  */
   uint32_t flags;      /* bit0: run parity self-check on DSP side                    */
-  uint32_t reserved;
+  uint32_t kernel;     /* S23_KERNEL_*: requested backend (default SCALAR); recorded
+                        * back in s23_resp_hdr_t.kernel as what ACTUALLY ran          */
 } s23_req_hdr_t;
 
 typedef struct {
   uint32_t magic;
   uint32_t op;
   int32_t  status;     /* S23_OK or S23_ERR_*                                      */
-  uint32_t reserved;
+  uint32_t kernel;     /* S23_KERNEL_* that ACTUALLY ran (echo of request resolution)*/
   uint64_t cycles;     /* DSP cycle count of the op (never faked; -10 if unsupported)*/
 } s23_resp_hdr_t;
 /* ABI note: the response is written at the TAIL of the shared buffer

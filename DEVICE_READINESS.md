@@ -88,3 +88,31 @@ nlat overflow; unchecked `pthread_create`; `fit_zipf` ID/rank bug; recorder sket
 gates; JNI include-path bug; missing s23_open/close/call; nativeGemm on uninitialized
 buffers; ring without rpcmem_init/atomics/bounds; skel without entry points/method table/
 bounds checks/cycle counter; doc contradictions. See the `Phase 0..5` commit messages.
+
+## Phases 6–7 status (brief PRs 6–7, host-tested skeletons + gates)
+
+- **llama.cpp Android/HTP baseline tooling** (`tools/llama_baseline/`) is complete and
+  host-tested: pinned-pin build recipe verified against the pinned `ggml-hexagon`
+  sources, device runner with SHA-256/quant/ctx/session provenance + device identity,
+  CPU-fallback rejection (rows without Hexagon/HTP in `backends` are rejected or
+  explicitly labeled), Gate B quality corpus. **All on-device runs UNVERIFIED** (no
+  Hexagon SDK/NDK/checkpoint/device in the build sandbox); exact commands are recorded
+  in `tools/llama_baseline/README.md`.
+- **Kernel layer (brief PR 7)**: explicit `kernel` selector (`scalar|hvx|hmx`) recorded
+  in the request AND response headers (`s23_iface.h`); an unavailable backend is a hard
+  `S23_ERR_KERNEL` — there is no silent-fallback path. HVX dequant + HMX GEMM
+  interfaces carry real shape/alignment rejection gates and explicit not-implemented
+  behavior while their bodies are skeletons. The dequantization contract is locked
+  against `ref_dequant_row` (all 16 nibble values, scale edge cases, group boundaries)
+  in `tests/hexagon_parity/kernel_contract_test.c`.
+- **GDN full parity fix**: the parity comparison now covers EVERY `nh*dk` output and
+  ALL `nh*dk*dk` state elements (the early-`break` partial check is removed) across
+  multiple heads/dimensions/decay gates and >=2 consecutive steps, with planted-error
+  regressions proving mismatches in the last output element, the last state element,
+  and a second head's state are all detected.
+- **UNVERIFIED until device evidence exists**: HVX/HMX kernel bodies (intrinsics ports),
+  v73 tile shapes and VTCM constants (must come from SDK documentation with provenance),
+  every device microbench number, and Gates A/B/C measurements. Per the brief, Gate C
+  (int4/HMX + GDN >= 30% of v73 HMX peak, with measurement method + raw evidence) is
+  evaluated before any full-runtime work; the scalar reference path remains available
+  and tested.

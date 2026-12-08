@@ -113,9 +113,12 @@ LINKLIBS=(-lc)
 "$CLANG" $ARCHFLAGS -O2 -G0 -fpic -fdata-sections -DS23_HAVE_QAIC -DS23_USE_GENERATED_HEADER \
   "${INCFLAGS[@]}" -c skel/s23_impl.c -o build/s23_impl.o \
   || die "compile failed: skel/s23_impl.c against the generated s23.h (signature mismatch?)"
+"$CLANG" $ARCHFLAGS -O2 -G0 -fpic -fdata-sections -DS23_HAVE_QAIC -DS23_USE_GENERATED_HEADER \
+  "${INCFLAGS[@]}" -c kernels/s23_kernel_select.c -o build/s23_kernel_select.o \
+  || die "compile failed: kernels/s23_kernel_select.c"
 
 "$CLANG" $ARCHFLAGS -G0 -fpic -shared -Wl,-Bsymbolic \
-  -o build/libs23_skel.so build/s23_skel_gen.o build/s23_impl.o \
+  -o build/libs23_skel.so build/s23_skel_gen.o build/s23_impl.o build/s23_kernel_select.o \
   -Wl,--start-group "${LINKLIBS[@]}" -Wl,--end-group \
   || die "skel link failed. If your SDK layout requires explicit QuRT/HAP/FastRPC libraries,
 pass them explicitly (no silent fallback is attempted):
