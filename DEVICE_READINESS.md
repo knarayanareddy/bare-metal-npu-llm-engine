@@ -116,3 +116,26 @@ bounds checks/cycle counter; doc contradictions. See the `Phase 0..5` commit mes
   (int4/HMX + GDN >= 30% of v73 HMX peak, with measurement method + raw evidence) is
   evaluated before any full-runtime work; the scalar reference path remains available
   and tested.
+
+## Phase 8 status (brief PR 8: runtime skeleton, host-tested gates)
+
+- **GGUF loader + pinned Qwen4 text-only contract** (`runtime/`): a minimal
+  read-only GGUF reader and the model validator enforce the brief's fail-closed
+  gates — unsupported architecture, missing Engram tensor (a missing table FAILS,
+  it never silently disables Engram), wrong tensor layout, quantization mismatch
+  (pinned `int4_g64_bf16` = int4 + bf16 group-64 scales), and explicit rejection
+  of vision/MTP tensors (out of scope). Unset pinned fields (`S23_PIN_UNVERIFIED`)
+  fail closed rather than guessing numbers. Provenance hashes (SHA-256, verified
+  against FIPS known-answer vectors) record model/tensor identity.
+- **Runtime modules (brief 8.2)** as host-testable skeletons: ModelRepository
+  (validation + hashes; never downloads), Scheduler (LRU + byte accounting;
+  in-flight prefetch is NEVER counted cache-resident), Backend interface
+  (cpu_reference / hexagon_scalar / hexagon_hvx / hexagon_hmx with explicit
+  capability + selection result and no silent fallback), Tokenizer seam (the
+  pinned llama.cpp tokenizer only; every entry fails explicitly until it is
+  linked — no hand-written tokenizer exists in this repo).
+- **UNVERIFIED until real checkpoint + device runs** (the brief's 8.3/8.4
+  acceptance items): tiny-real-checkpoint load, greedy token match vs the
+  llama.cpp baseline, logits tolerance runs, Engram rows actually read on
+  device, prefill/decode on the S23, TTFT/tok/s/memory/UFS/thermal archives,
+  baseline comparison. Vision/MTP remain out of scope by design.

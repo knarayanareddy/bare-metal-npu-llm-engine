@@ -222,6 +222,10 @@ jobs:
           ./tests/hexagon_parity/parity_test
           ./tests/hexagon_parity/skel_host_test
           ./tests/hexagon_parity/kernel_contract_test
+      - name: Runtime contract tests (GGUF reader, pinned Qwen4 gates, scheduler, backends)
+        run: |
+          make -C tests clean all
+          ./tests/runtime_contract_test
 
   android-host:
     name: android spike (host syntax + local-dispatch parity)
