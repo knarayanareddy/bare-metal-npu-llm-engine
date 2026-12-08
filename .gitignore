@@ -1,0 +1,16 @@
+node_modules/
+dist/
+google_drive/
+prototype/data/
+prototype/s23engine
+*.o
+__pycache__/
+.DS_Store
+measurements/ufs_sweep.*
+measurements/routing_curve.*
+measurements/dram_*.json
+tests/hexagon_parity/parity_test
+tools/ufs_bench/ufs_bench
+tools/ufs_bench/ufs_bench.android
+prototype/results/asan_smoke.json
+prototype/results/regression_probe.json

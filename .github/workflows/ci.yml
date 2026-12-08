@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  web:
+    name: web report (typecheck, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  prototype:
+    name: C prototype (regression + demo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build + sanitizer + determinism + mechanism metrics
+        run: bash prototype/tests/regression.sh
+      - name: Full demo smoke (regenerates results)
+        run: bash prototype/run_demo.sh
+
+  tools:
+    name: measurement tools (unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ufs_bench host build + smoke
+        run: |
+          make -C tools/ufs_bench
+          bash tools/ufs_bench/smoke_test.sh
+      - name: routing_trace extractor tests
+        run: python3 -m unittest discover -s tools/routing_trace/tests -v
+
+  hexagon-parity:
+    name: kernel parity harness (host reference vs float64 oracle)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build + run parity tests
+        run: |
+          make -C tests/hexagon_parity
+          ./tests/hexagon_parity/parity_test

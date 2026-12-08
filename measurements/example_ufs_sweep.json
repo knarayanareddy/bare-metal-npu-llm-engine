@@ -1,0 +1,5 @@
+[
+  {"file": "/data/local/tmp/ufs_bench.bin", "size_mb": 2048, "read_kb": 1792, "qd": 1, "seconds": 10, "pattern": "rand", "direct": 1, "mbps": 820.4, "iops": 458.3, "lat_mean_us": 2181, "lat_p50_us": 2140, "lat_p99_us": 3520, "ops": 4583, "phase": "hot", "battery_c": 29.4},
+  {"file": "/data/local/tmp/ufs_bench.bin", "size_mb": 2048, "read_kb": 1792, "qd": 4, "seconds": 10, "pattern": "rand", "direct": 1, "mbps": 2412.7, "iops": 1347.8, "lat_mean_us": 2964, "lat_p50_us": 2890, "lat_p99_us": 5110, "ops": 13478, "phase": "hot", "battery_c": 30.1},
+  {"file": "/data/local/tmp/ufs_bench.bin", "size_mb": 2048, "read_kb": 1792, "qd": 4, "seconds": 10, "pattern": "rand", "direct": 1, "mbps": 1836.2, "iops": 1025.8, "lat_mean_us": 3899, "lat_p50_us": 3810, "lat_p99_us": 6980, "ops": 10258, "phase": "warm", "battery_c": 41.7}
+]

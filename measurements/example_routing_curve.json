@@ -1,0 +1,23 @@
+{
+  "tokens": 2000,
+  "layers": 40,
+  "experts": 256,
+  "topk": 8.0,
+  "fit": {
+    "zipf_s": 0.83,
+    "cache_frac_reported": 0.177,
+    "oracle_hit_at_cache": 0.61,
+    "lru_hit_at_cache": 0.55,
+    "cache_efficiency": 0.902,
+    "curve": [
+      {"cache_frac": 0.02, "oracle_hit": 0.18, "lru_hit": 0.15},
+      {"cache_frac": 0.05, "oracle_hit": 0.31, "lru_hit": 0.26},
+      {"cache_frac": 0.1, "oracle_hit": 0.46, "lru_hit": 0.39},
+      {"cache_frac": 0.177, "oracle_hit": 0.61, "lru_hit": 0.55},
+      {"cache_frac": 0.25, "oracle_hit": 0.69, "lru_hit": 0.63},
+      {"cache_frac": 0.4, "oracle_hit": 0.81, "lru_hit": 0.76},
+      {"cache_frac": 0.6, "oracle_hit": 0.92, "lru_hit": 0.89},
+      {"cache_frac": 0.8, "oracle_hit": 0.97, "lru_hit": 0.96}
+    ]
+  }
+}

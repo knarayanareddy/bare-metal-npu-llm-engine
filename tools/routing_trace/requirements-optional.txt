@@ -1,0 +1,4 @@
+# Only needed for record_routing.py (the checkpoint-side recorder), not for extract_routing.py.
+torch>=2.4
+transformers>=4.55
+accelerate>=1.0
