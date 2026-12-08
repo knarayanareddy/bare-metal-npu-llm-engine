@@ -64,3 +64,42 @@ This environment has no GPU, no llama.cpp build, and no checkpoint: the tool its
 `bash -n`-clean and its parsing/fallback logic is mock-tested
 (`tests/mock_bench_test.sh`), but **no real baseline number has been recorded yet**. The
 first real-model run is still outstanding (see `DEVICE_READINESS.md`).
+
+## Android/HTP baseline (brief PR 6) -- reproduce recipe
+
+The Android leg lives in this same system (same schema `llama-baseline`, same pin, same
+CPU-fallback rules). Status: **UNVERIFIED until a maintainer runs it** -- no Hexagon
+SDK/NDK/device exists in the development environment; every command and field below is
+exact so the run IS reproducible.
+
+```bash
+# 1. build llama-bench for Android with the Snapdragon/HTP backend at the pinned commit
+git -C /path/to/llama.cpp checkout 7b9a6d7ec0d29416186e768d3e8c3800f7f06821
+export ANDROID_NDK_HOME=... HEXAGON_SDK_ROOT=...   # SDK 6.7
+bash tools/llama_baseline/build_android_baseline.sh /path/to/llama.cpp
+#    the recipe (v73 flags, hexagon-clang, SDK include/link lines) is VERIFIED against
+#    the pinned ggml/src/ggml-hexagon/{CMakeLists.txt,htp/CMakeLists.txt,
+#    htp/cmake-toolchain.cmake}; the script re-checks the pin and refuses any other
+#    commit. A CPU-only build is never substituted silently.
+
+# 2. run + record (CPU/HTP fallback is detected and rejected unless labeled)
+bash tools/llama_baseline/run_android_baseline.sh \
+    --model /path/Qwen4-35B-A3B-Q4_K_M.gguf \
+    --tokenizer /path/ggml-vocab.gguf \
+    --engram /path/engram.bin --quant Q4_K_M \
+    --ctx 4096 --sessions 1 --quality \
+    --bench-android ./llama-bench.android
+#    records: model/tokenizer/engram SHA-256, quantization, ctx, sessions, device
+#    identity (serial/model/SoC/fingerprint), prefill+decode tok/s, the JSONL
+#    `backends`+`build_commit` fields, and the quality prompt corpus
+#    (quality_prompts.txt) for the Gate B comparison. Nothing is auto-downloaded.
+
+# 3. CPU comparison number (explicitly separate from the HTP row)
+bash tools/llama_baseline/run_baseline.sh --model ... --bench /host/llama-bench \
+    --backend cpu --threads 8 --sha256 --quant Q4_K_M --tokenizer ...
+```
+
+**Gate B:** evaluate BEFORE major custom-runtime work -- beat this baseline (prefill,
+decode, quality on the fixed prompt set) or enable a capability it lacks; otherwise
+upstream to llama.cpp and stop. HTP and CPU rows are always labeled separately; a
+fallback row is never recorded as an HTP number.

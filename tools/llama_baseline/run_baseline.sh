@@ -22,7 +22,7 @@ LLAMACPP_PIN="7b9a6d7ec0d29416186e768d3e8c3800f7f06821"
 die() { echo "error: $*" >&2; exit 1; }
 
 MODEL="" BENCH="" BACKEND="cpu" THREADS="" NPROMPT=2048 NGEN=256 REPS=3
-OUT="" ALLOW_FALLBACK=0 DO_SHA=0
+OUT="" ALLOW_FALLBACK=0 DO_SHA=0 QUANT="" TOKENIZER="" CTX="" SESSIONS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) MODEL="$2"; shift ;;
@@ -33,6 +33,10 @@ while [ $# -gt 0 ]; do
     --n-gen) NGEN="$2"; shift ;;
     --reps) REPS="$2"; shift ;;
     --out) OUT="$2"; shift ;;
+    --quant) QUANT="$2"; shift ;;          # recorded verbatim (e.g. Q4_K_M)
+    --tokenizer) TOKENIZER="$2"; shift ;;  # recorded with its SHA-256
+    --ctx) CTX="$2"; shift ;;
+    --sessions) SESSIONS="$2"; shift ;;
     --sha256) DO_SHA=1 ;;
     --allow-cpu-fallback) ALLOW_FALLBACK=1 ;;
     -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
@@ -68,6 +72,7 @@ RAW=$("$BENCH" "${ARGS[@]}") || die "llama-bench failed"
 RAW="$RAW" MODEL_PATH="$MODEL" MODEL_BYTES=$(stat -c %s "$MODEL" 2>/dev/null || stat -f %z "$MODEL") \
 BACKEND_REQ="$BACKEND" ALLOW_FALLBACK="$ALLOW_FALLBACK" OUT="$OUT" \
 PIN="$LLAMACPP_PIN" DEVICES="$DEVICES" DO_SHA="$DO_SHA" NPT="$NPROMPT" NGEN="$NGEN" \
+QUANT="$QUANT" TOKENIZER="$TOKENIZER" CTX="$CTX" SESSIONS="$SESSIONS" \
 python3 - << 'EOF'
 import json, os, sys
 
@@ -91,16 +96,27 @@ meta = {
     "model_path": os.environ["MODEL_PATH"],
     "model_bytes": int(os.environ["MODEL_BYTES"]),
     "model_sha256": None,
+    "quantization": os.environ.get("QUANT") or None,
+    "tokenizer_path": os.environ.get("TOKENIZER") or None,
+    "tokenizer_sha256": None,
+    "ctx_size": int(os.environ["CTX"]) if os.environ.get("CTX") else None,
+    "sessions": int(os.environ["SESSIONS"]) if os.environ.get("SESSIONS") else None,
     "device_list": os.environ["DEVICES"],
     "workload": {"n_prompt": int(os.environ["NPT"]), "n_gen": int(os.environ["NGEN"])},
 }
-if os.environ.get("DO_SHA") == "1":
-    import hashlib
+import hashlib
+def sha256(path):
     h = hashlib.sha256()
-    with open(meta["model_path"], "rb") as f:
+    with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    meta["model_sha256"] = h.hexdigest()
+    return h.hexdigest()
+if os.environ.get("DO_SHA") == "1":
+    meta["model_sha256"] = sha256(meta["model_path"])
+if meta["tokenizer_path"]:
+    import os.path
+    if os.path.isfile(meta["tokenizer_path"]):
+        meta["tokenizer_sha256"] = sha256(meta["tokenizer_path"])
 out = {"meta": meta, "results": rows}
 with open(os.environ["OUT"], "w") as f:
     json.dump(out, f, indent=2)
