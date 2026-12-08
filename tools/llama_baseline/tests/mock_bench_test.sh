@@ -88,4 +88,19 @@ msg=$(bash run_baseline.sh --model "$TMP/nope.gguf" --bench "$TMP/llama-bench" 2
 echo "$msg" | grep -q "model file not found" || { echo "  FAIL: missing model-file message"; FAIL=1; }
 [ "$FAIL" = 0 ] && echo "  ok"
 
+echo "F: provenance fields (quant/tokenizer/ctx/sessions)"
+printf 'tokdata' > "$TMP/tok.gguf"
+bash run_baseline.sh --model "$TMP/model.gguf" --bench "$TMP/llama-bench" --threads 2 \
+  --quant Q4_K_M --tokenizer "$TMP/tok.gguf" --ctx 4096 --sessions 2 --out "$TMP/f.json" >/dev/null
+python3 - "$TMP/f.json" << 'EOF'
+import json, sys, hashlib
+d = json.load(open(sys.argv[1]))
+m = d["meta"]
+assert m["quantization"] == "Q4_K_M", m
+assert m["ctx_size"] == 4096 and m["sessions"] == 2, m
+tok_sha = hashlib.sha256(open(sys.argv[1].replace("f.json", "tok.gguf"), "rb").read()).hexdigest()
+assert m["tokenizer_sha256"] == tok_sha, m
+EOF
+[ "$?" = 0 ] && echo "  ok" || { echo "  FAIL: provenance fields not recorded"; FAIL=1; }
+
 [ "$FAIL" = 0 ] && echo "llama_baseline mock tests: all passed" || { echo "llama_baseline mock tests: FAILED"; exit 1; }
