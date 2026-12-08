@@ -131,35 +131,15 @@ jobs:
           done
           ghc --version
           cabal --version
-      - name: build qaic (cabal)
+      - name: build qaic from public source (tools/build_qaic_public.sh)
         run: |
           set -e
-          cd /tmp/qaic-src/src
-          # The public QAIC source snapshot omits the build-time-generated version
-          # bindings (gitcommit/ghcVersion/cabalVersion/platform) its internal build
-          # supplies in Compiler.Version. Stub them here (print-only metadata); the
-          # QAIC source pin is recorded in the fetch step above.
-          cat >> Compiler/Version.hs << 'EOF'
-
-          -- CI shim: build-time version bindings absent from the public snapshot
-          gitcommit :: String
-          gitcommit = "unknown"
-          ghcVersion :: String
-          ghcVersion = "unknown"
-          cabalVersion :: String
-          cabalVersion = "unknown"
-          platform :: String
-          platform = "unknown"
-          EOF
-          out=$(cabal update 2>&1) \
-            || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::cabal-update: /'; exit 1; }
-          out=$(cabal build exe:qaic 2>&1) \
-            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error' | head -10 | sed 's/^/::error::qaic-err: /'
+          out=$(bash tools/build_qaic_public.sh 2>&1) \
+            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error|error:' | head -10 | sed 's/^/::error::qaic-err: /'
                  printf '%s\n' "$out" | grep -B2 -A6 -E ':[0-9]+:[0-9]+: error' | head -60 | sed 's/^/::error::qaic-ctx: /'
-                 exit 1; }
-          QAI_BIN=$(cabal list-bin exe:qaic) \
-            || { echo "::error::cabal-list-bin failed after a successful build"; exit 1; }
-          echo "built qaic: $QAI_BIN"
+                 printf '%s\n' "$out" | tail -15 | sed 's/^/::error::qaic-tail: /'; exit 1; }
+          QAI_BIN=$(printf '%s\n' "$out" | tail -1)
+          echo "qaic: $QAI_BIN"
           install -D "$QAI_BIN" "$HOME/bin/qaic"
           echo "$HOME/bin" >> "$GITHUB_PATH"
       - name: generate s23.h / s23_stub.c / s23_skel.c from s23.idl
