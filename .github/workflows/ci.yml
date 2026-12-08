@@ -153,15 +153,22 @@ jobs:
           echo "generated: $(ls /tmp/gen)"
       - name: generated contract checks (URI, entry point, method table)
         run: |
-          set -e
-          grep -q 's23_skel_handle_invoke' /tmp/gen/s23.h && echo "ok: s23_URI names s23_skel_handle_invoke"
-          grep -q 'libs23_skel.so' /tmp/gen/s23.h && echo "ok: URI names libs23_skel.so (matches the built skel filename)"
-          grep -q '__QAIC_IMPL(s23_invoke)' /tmp/gen/s23_skel.c && echo "ok: generated skel calls __QAIC_IMPL(s23_invoke)"
-          grep -q '__QAIC_IMPL(s23_open)' /tmp/gen/s23_skel.c && echo "ok: generated skel calls __QAIC_IMPL(s23_open)"
-          grep -q '__QAIC_IMPL(s23_close)' /tmp/gen/s23_skel.c && echo "ok: generated skel calls __QAIC_IMPL(s23_close)"
-          grep -qE 's23_invoke\(remote_handle64[ ,]' /tmp/gen/s23.h && echo "ok: generated s23_invoke(remote_handle64 ...) signature"
-          grep -qE 's23_open\(const char[ *]' /tmp/gen/s23.h && echo "ok: generated s23_open(const char *...) signature"
-          grep -qE 's23_close\(remote_handle64' /tmp/gen/s23.h && echo "ok: generated s23_close(remote_handle64 ...) signature"
+          fail=0
+          chk() { desc="$1"; shift; if "$@" >/dev/null 2>&1; then echo "ok: $desc"; else echo "FAIL: $desc"; fail=1; fi; }
+          chk "s23.h names the s23_skel_handle_invoke entry" grep -q 's23_skel_handle_invoke' /tmp/gen/s23.h
+          chk "URI names libs23_skel.so (matches the built skel filename)" grep -q 'libs23_skel.so' /tmp/gen/s23.h
+          chk "generated skel calls __QAIC_IMPL(s23_invoke)" grep -q '__QAIC_IMPL(s23_invoke)' /tmp/gen/s23_skel.c
+          chk "generated skel calls __QAIC_IMPL(s23_open)" grep -q '__QAIC_IMPL(s23_open)' /tmp/gen/s23_skel.c
+          chk "generated skel calls __QAIC_IMPL(s23_close)" grep -q '__QAIC_IMPL(s23_close)' /tmp/gen/s23_skel.c
+          chk "s23.h declares s23_invoke(remote_handle64 ...)" grep -qE 's23_invoke\s*\(\s*remote_handle64' /tmp/gen/s23.h
+          chk "s23.h declares s23_open(const char ...)" grep -qE 's23_open\s*\(\s*const char' /tmp/gen/s23.h
+          chk "s23.h declares s23_close(remote_handle64 ...)" grep -qE 's23_close\s*\(\s*remote_handle64' /tmp/gen/s23.h
+          if [ "$fail" != 0 ]; then
+            echo "::error::contract check failed; dumping the generated declarations:"
+            grep -nE 's23_open|s23_close|s23_invoke|_URI|skel_handle' /tmp/gen/s23.h | head -25 | sed 's/^/::error::gen-h: /'
+            grep -nE '__QAIC_IMPL|_skel_handle_invoke|skel_method' /tmp/gen/s23_skel.c | head -15 | sed 's/^/::error::gen-skel: /'
+            exit 1
+          fi
       - name: compile s23_impl.c against the GENERATED header (signature match enforced by the compiler)
         run: |
           set -e
