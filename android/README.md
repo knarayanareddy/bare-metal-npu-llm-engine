@@ -1,9 +1,11 @@
 # android/ — host-side scaffold for the phone engine (Phase 5)
 
 The CPU half of the spike: an Android library that opens FastRPC sessions to the cDSP, streams
-expert bytes through an rpcmem ring, and calls the skel in `../../hexagon/`. This is a
-scaffold — it is structured to compile against the Hexagon SDK 6.7 + Android NDK r28b (the
-llama.cpp snapdragon container has both), with the generated-stub calls marked `ADAPT`.
+expert bytes through an rpcmem ring, and calls the skel in `../../hexagon/`.
+
+> **Status: scaffold — it does NOT compile as checked in.** The JNI include path and the
+> generated FastRPC stubs are absent, so `s23_jni.cpp` cannot be built without SDK glue
+> (see `DEVICE_READINESS.md`). Do not treat this directory as a buildable device target yet.
 
 ```
 app/src/main/cpp/s23_jni.cpp     JNI bridge (the only file that knows FastRPC)

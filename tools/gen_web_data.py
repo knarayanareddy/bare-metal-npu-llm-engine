@@ -2,14 +2,18 @@
 """Regenerate src/data/prototype.ts from prototype/results/*.jsonl + determinism.txt.
 
 The chart data embedded in the web report is generated, never hand-edited:
-    python3 tools/gen_web_data.py            # rewrite src/data/prototype.ts
+    python3 tools/gen_web_data.py                    # refresh the tracked snapshot
+    python3 tools/gen_web_data.py --check            # verify the snapshot matches results/
+    python3 tools/gen_web_data.py --results DIR --out FILE   # generate elsewhere
 
 Throughput numbers are host-dependent and illustrative only; the regression tests
 assert the host-independent mechanism fields (hashes, hit fractions, bytes read).
 """
+import argparse
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,9 +47,17 @@ def pick(row: dict, fields):
     return out
 
 
-def main() -> int:
-    sweep_cache = [pick(r, CACHE_FIELDS) for r in load_jsonl(RESULTS / "sweep_cache.jsonl")]
-    chunk_rows = load_jsonl(RESULTS / "sweep_chunk.jsonl")
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--results", type=Path, default=RESULTS, help="results directory to read")
+    ap.add_argument("--out", type=Path, default=OUT, help="prototype.ts path to write")
+    ap.add_argument("--check", action="store_true",
+                    help="do not write; fail if the tracked file differs from a fresh generation")
+    args = ap.parse_args(argv)
+    results = args.results
+
+    sweep_cache = [pick(r, CACHE_FIELDS) for r in load_jsonl(results / "sweep_cache.jsonl")]
+    chunk_rows = load_jsonl(results / "sweep_chunk.jsonl")
     # sweep_chunk.jsonl rows don't carry `chunk`; run_demo.sh runs chunks 1 4 16 64 128 in order.
     chunks = [1, 4, 16, 64, 128]
     if len(chunk_rows) != len(chunks):
@@ -57,7 +69,7 @@ def main() -> int:
         sweep_chunk.append(row)
 
     det = []
-    for line in (RESULTS / "determinism.txt").read_text().splitlines():
+    for line in (results / "determinism.txt").read_text().splitlines():
         m = re.match(r"^(\S.*?)\s+([0-9a-f]{16})\s*$", line)
         if m:
             det.append({"cfg": m.group(1).strip(), "hash": m.group(2)})
@@ -71,8 +83,25 @@ def main() -> int:
     def dump(name, obj):
         return f"export const {name} = {json.dumps(obj, separators=(', ', ': '))}\n"
 
-    OUT.write_text(header + dump("sweepCache", sweep_cache) + dump("sweepChunk", sweep_chunk) + dump("determinism", det))
-    print(f"wrote {OUT.relative_to(ROOT)} ({len(sweep_cache)} cache rows, {len(sweep_chunk)} chunk rows, {len(det)} determinism rows)")
+    text = header + dump("sweepCache", sweep_cache) + dump("sweepChunk", sweep_chunk) + dump("determinism", det)
+    summary = f"{len(sweep_cache)} cache rows, {len(sweep_chunk)} chunk rows, {len(det)} determinism rows"
+
+    if args.check:
+        current = args.out.read_text() if args.out.exists() else ""
+        if current != text:
+            print(f"CHECK FAILED: {args.out} does not match a fresh generation from {results}", file=sys.stderr)
+            print("run `bash tools/update_tracked_data.sh` and commit the result, or fix the generator", file=sys.stderr)
+            return 1
+        print(f"check ok: {args.out} matches fresh generation ({summary})")
+        return 0
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(text)
+    try:
+        shown = args.out.relative_to(ROOT)
+    except ValueError:
+        shown = args.out
+    print(f"wrote {shown} ({summary})")
     return 0
 
 

@@ -1,6 +1,8 @@
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra -Wpedantic -Werror
 
+all: ufs_bench
+
 ufs_bench: ufs_bench.c
 	$(CC) $(CFLAGS) -pthread -o $@ $<
 

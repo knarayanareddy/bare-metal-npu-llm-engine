@@ -10,7 +10,8 @@ A **runnable host-side feasibility prototype and implementation roadmap** for ru
 > cache, async I/O workers, Engram row prefetch, and chunked per-expert prefill with
 > deterministic outputs and byte accounting.
 >
-> **What this is NOT:** a working phone workflow. There is no Android app, no Hexagon skel, no
+> **What this is NOT:** a working phone workflow. There is no Android app, no production/loadable
+> Hexagon skel (the `hexagon/` directory is a scaffold only), no
 > real checkpoint loader, and no device measurement yet. Every throughput number is a
 > hypothesis until the P1 device measurements exist. See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
 > for the path from here to a device demo.
