@@ -107,16 +107,7 @@ jobs:
     name: IDL generation (qaic from public source) + implementation signature match
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # GHC 9.6.6-era toolchain (liftM etc. still in base; QAIC predates the 9.14 API
-    # drift). The container also avoids downloads.haskell.org (ghcup bootstrap proved
-    # unreliable from these runners).
-    container: haskell:9.6.6
     steps:
-      - name: install git (container is minimal)
-        run: |
-          set -e
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: fetch QAIC and fastrpc (public sources, pinned)
         run: |
@@ -127,6 +118,17 @@ jobs:
           git -C /tmp/fastrpc-src checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
           echo "QAIC pin: $(git -C /tmp/qaic-src rev-parse HEAD)"
           echo "fastrpc pin: $(git -C /tmp/fastrpc-src rev-parse HEAD)"
+      - name: install GHC + cabal (apt, retry on dpkg lock)
+        run: |
+          set -e
+          for i in 1 2 3 4 5 6; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ghc cabal-install; then
+              break
+            fi
+            echo "apt attempt $i failed (lock?); retrying in 15s"
+            [ "$i" = 6 ] && exit 1
+            sleep 15
+          done
           ghc --version
           cabal --version
       - name: build qaic (cabal)
@@ -152,8 +154,9 @@ jobs:
           out=$(cabal update 2>&1) \
             || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::cabal-update: /'; exit 1; }
           out=$(cabal build exe:qaic 2>&1) \
-            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error|cabal: [Ee]rror|Error:' | head -20 | sed 's/^/::error::qaic-build: /'
-                 printf '%s\n' "$out" | tail -12 | sed 's/^/::error::qaic-build-tail: /'; exit 1; }
+            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error' | head -10 | sed 's/^/::error::qaic-err: /'
+                 printf '%s\n' "$out" | grep -B2 -A6 -E ':[0-9]+:[0-9]+: error' | head -60 | sed 's/^/::error::qaic-ctx: /'
+                 exit 1; }
           QAI_BIN=$(cabal list-bin exe:qaic) \
             || { echo "::error::cabal-list-bin failed after a successful build"; exit 1; }
           echo "built qaic: $QAI_BIN"
