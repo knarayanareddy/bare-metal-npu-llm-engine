@@ -160,9 +160,10 @@ jobs:
           chk "generated skel calls __QAIC_IMPL(s23_invoke)" grep -q '__QAIC_IMPL(s23_invoke)' /tmp/gen/s23_skel.c
           chk "generated skel calls __QAIC_IMPL(s23_open)" grep -q '__QAIC_IMPL(s23_open)' /tmp/gen/s23_skel.c
           chk "generated skel calls __QAIC_IMPL(s23_close)" grep -q '__QAIC_IMPL(s23_close)' /tmp/gen/s23_skel.c
-          chk "s23.h declares s23_invoke(remote_handle64 ...)" grep -qE 's23_invoke\s*\(\s*remote_handle64' /tmp/gen/s23.h
-          chk "s23.h declares s23_open(const char ...)" grep -qE 's23_open\s*\(\s*const char' /tmp/gen/s23.h
-          chk "s23.h declares s23_close(remote_handle64 ...)" grep -qE 's23_close\s*\(\s*remote_handle64' /tmp/gen/s23.h
+          chk "s23.h declares s23_invoke(remote_handle64, unsigned char*, int)" grep -qE '__QAIC_HEADER\(s23_invoke\)\(remote_handle64' /tmp/gen/s23.h
+          chk "s23.h declares s23_open(const char*, remote_handle64*)" grep -qE '__QAIC_HEADER\(s23_open\)\(const char' /tmp/gen/s23.h
+          chk "s23.h declares s23_close(remote_handle64)" grep -qE '__QAIC_HEADER\(s23_close\)\(remote_handle64' /tmp/gen/s23.h
+          chk "s23_invoke takes (remote_handle64, unsigned char*, int)" grep -qE '__QAIC_HEADER\(s23_invoke\)\(remote_handle64 [^,]*, unsigned char\* [^,]*, int [^)]*\)' /tmp/gen/s23.h
           if [ "$fail" != 0 ]; then
             echo "::error::contract check failed; dumping the generated declarations:"
             grep -nE 's23_open|s23_close|s23_invoke|_URI|skel_handle' /tmp/gen/s23.h | head -25 | sed 's/^/::error::gen-h: /'
