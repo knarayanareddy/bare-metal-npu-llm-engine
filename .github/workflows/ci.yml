@@ -135,8 +135,10 @@ jobs:
         run: |
           set -e
           cd /tmp/qaic-src/src
-          cabal update
-          cabal build exe:qaic
+          cabal update 2>&1 | tee /tmp/cabal-update.log \
+            || { grep '::error::' /tmp/cabal-update.log; sed 's/^/::error::cabal-update: /' <(tail -20 /tmp/cabal-update.log); exit 1; }
+          cabal build exe:qaic 2>&1 | tee /tmp/cabal-build.log \
+            || { sed 's/^/::error::qaic-build: /' <(tail -40 /tmp/cabal-build.log); exit 1; }
           QAI_BIN=$(cabal list-bin exe:qaic)
           echo "built qaic: $QAI_BIN"
           install -D "$QAI_BIN" "$HOME/bin/qaic"
