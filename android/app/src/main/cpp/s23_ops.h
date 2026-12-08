@@ -121,17 +121,19 @@ static inline int gdn_check(s23_rpc_t *rpc, uint32_t nh, uint32_t dk, double *er
   s23_resp_hdr_t *resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
   if (resp->status != S23_OK) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -3; }
   if (resp->cycles == 0) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -4; }
+  /* Full parity (brief PR 7.4): compare EVERY one of the nh*dk outputs and ALL
+   * nh*dk*dk state elements -- no early exit, no partial checks. (This loop used
+   * to `break` after the first output and only scanned one head of state.) */
   double max_err = 0;
   const float *o = (const float *)(buf + rq->o_off), *e = (const float *)(ref + rq->o_off);
   for (uint32_t i = 0; i < nh * dk; i++) {
     double d = fabs((double)o[i] - (double)e[i]);
     if (d > max_err) max_err = d;
-    const float *so = (const float *)(buf + rq->s_off), *se = (const float *)(ref + rq->s_off);
-    for (uint32_t j = 0; j < dk * dk; j++) {
-      d = fabs((double)so[j] - (double)se[j]);
-      if (d > max_err) max_err = d;
-    }
-    break;
+  }
+  const float *so = (const float *)(buf + rq->s_off), *se = (const float *)(ref + rq->s_off);
+  for (uint32_t i = 0; i < nh * dk * dk; i++) {
+    double d = fabs((double)so[i] - (double)se[i]);
+    if (d > max_err) max_err = d;
   }
   *err_out = max_err;
   *cycles_out = resp->cycles;

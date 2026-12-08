@@ -98,12 +98,14 @@ if(ANDROID)
     message(STATUS "S23_FASTRPC_MODE=${S23_FASTRPC_MODE}: AArch64 local-reference build "
                    "(no FastRPC) -- NOT device evidence")
     list(APPEND S23_COMMON_DEFS S23_HOST_TEST)
-    set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c)
+    set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c
+                        ${REPO_ROOT}/hexagon/kernels/s23_kernel_select.c)
     add_custom_target(s23_idl_gen)
   endif()
 else()
   list(APPEND S23_COMMON_DEFS S23_HOST_TEST)
-  set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c)
+  set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c
+                      ${REPO_ROOT}/hexagon/kernels/s23_kernel_select.c)
   add_custom_target(s23_idl_gen)   # host LOCAL_REFERENCE build: nothing to generate
 endif()
 

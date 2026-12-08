@@ -221,6 +221,7 @@ jobs:
           make -C tests/hexagon_parity clean all
           ./tests/hexagon_parity/parity_test
           ./tests/hexagon_parity/skel_host_test
+          ./tests/hexagon_parity/kernel_contract_test
 
   android-host:
     name: android spike (host syntax + local-dispatch parity)
