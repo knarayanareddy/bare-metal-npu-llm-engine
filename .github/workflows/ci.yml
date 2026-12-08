@@ -91,9 +91,11 @@ jobs:
         run: |
           set -e
           cd android
-          out=$(S23_FASTRPC_MODE=local-reference bash build_spike.sh --ndk 2>&1) \
-            || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::ndk-build: /'; exit 1; }
-          printf '%s\n' "$out" | tail -4
+          S23_FASTRPC_MODE=local-reference bash build_spike.sh --ndk > /tmp/ndk-build.log 2>&1 \
+            || { grep -nE 'CMake Error|error:|undefined reference|No rule to make' /tmp/ndk-build.log | head -25 | sed 's/^/::error::ndk-err: /'
+                 grep -B2 -A10 -E 'CMake Error|error:|undefined reference' /tmp/ndk-build.log | head -80 | sed 's/^/::error::ndk-ctx: /'
+                 tail -30 /tmp/ndk-build.log | sed 's/^/::error::ndk-tail: /'; exit 1; }
+          tail -4 /tmp/ndk-build.log
       - name: AArch64 ELF verification
         run: |
           set -e
