@@ -7,13 +7,22 @@ are guesses. This tool turns a **real routing trace** from the checkpoint into m
 ## Pipeline
 
 ```bash
-# 1. record (GPU box, real checkpoint; sketch — adapt the gate matcher to your checkpoint)
+# 1. record (GPU box, real checkpoint; remote code is OFF unless you pass --trust-remote-code)
 pip install -r requirements-optional.txt
-python3 record_routing.py --model Qwen/Qwen4-35B-A3B --prompts prompts.txt --out trace.jsonl
+python3 record_routing.py --model Qwen/Qwen4-35B-A3B --revision <pinned-rev> \
+    --prompts prompts.txt --out trace.jsonl
 
 # 2. analyze (pure stdlib, runs anywhere / in CI)
 python3 extract_routing.py trace.jsonl --out routing_curve.json
 ```
+
+`record_routing.py` verifies the checkpoint is a Qwen4 architecture (override:
+`--allow-any-architecture`), requires exactly 40 router modules (override:
+`--expected-layers`), never traces MTP/vision gates, labels every traced token
+`prefill` or `decode` (caps: `--max-prefill-tokens`, `--max-decode-tokens`), and writes a
+metadata row with the model id/revision and the true expert count (so experts that never
+appear are still counted). The recording run itself is UNVERIFIED until it has been
+executed on a GPU box with the real checkpoint.
 
 ## Output
 
@@ -36,10 +45,15 @@ python3 extract_routing.py trace.jsonl --out routing_curve.json
 
 ## Trace format
 
-JSONL, one object per token: `{"t": <idx>, "e": [[topk expert ids] per layer]}`.
+JSONL. The first row is metadata (`{"meta": {"layers": 40, "experts": 256, "topk": 8,
+"model": ..., "revision": ...}}`); every other row is one token:
+`{"t": <idx>, "phase": "prefill"|"decode", "e": [[topk expert ids] per layer]}` with
+variable top-k allowed. `extract_routing.py` rejects malformed rows, empty traces and
+non-40-layer traces (override: `--expected-layers`), and fits Zipf on **counts sorted by
+popularity** — expert IDs are labels, not ranks, so the fit is invariant to ID shuffling.
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # synthetic-trace tests, runs in CI
+python3 -m unittest discover -s tests -v    # 18 synthetic-trace + matcher tests, runs in CI
 ```
