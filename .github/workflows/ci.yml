@@ -138,8 +138,8 @@ jobs:
           out=$(cabal update 2>&1) \
             || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::cabal-update: /'; exit 1; }
           out=$(cabal build exe:qaic 2>&1) \
-            || { printf '%s\n' "$out" | grep -iE 'error|cannot|no instance|not in scope|parse' | head -30 | sed 's/^/::error::qaic-build: /'
-                 printf '%s\n' "$out" | tail -10 | sed 's/^/::error::qaic-build-tail: /'; exit 1; }
+            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error|Setup.hs:.*error|cabal: [Ee]rror|Error:' | head -20 | sed 's/^/::error::qaic-build: /'
+                 printf '%s\n' "$out" | tail -12 | sed 's/^/::error::qaic-build-tail: /'; exit 1; }
           QAI_BIN=$(cabal list-bin exe:qaic) \
             || { echo "::error::cabal-list-bin failed after a successful build"; exit 1; }
           echo "built qaic: $QAI_BIN"
