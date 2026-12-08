@@ -135,11 +135,12 @@ jobs:
         run: |
           set -e
           cd /tmp/qaic-src/src
-          cabal update 2>&1 | tee /tmp/cabal-update.log \
-            || { grep '::error::' /tmp/cabal-update.log; sed 's/^/::error::cabal-update: /' <(tail -20 /tmp/cabal-update.log); exit 1; }
-          cabal build exe:qaic 2>&1 | tee /tmp/cabal-build.log \
-            || { sed 's/^/::error::qaic-build: /' <(tail -40 /tmp/cabal-build.log); exit 1; }
-          QAI_BIN=$(cabal list-bin exe:qaic)
+          out=$(cabal update 2>&1) \
+            || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::cabal-update: /'; exit 1; }
+          out=$(cabal build exe:qaic 2>&1) \
+            || { printf '%s\n' "$out" | tail -40 | sed 's/^/::error::qaic-build: /'; exit 1; }
+          QAI_BIN=$(cabal list-bin exe:qaic) \
+            || { echo "::error::cabal-list-bin failed after a successful build"; exit 1; }
           echo "built qaic: $QAI_BIN"
           install -D "$QAI_BIN" "$HOME/bin/qaic"
           echo "$HOME/bin" >> "$GITHUB_PATH"
