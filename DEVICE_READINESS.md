@@ -32,8 +32,8 @@ export HEXAGON_SDK_ROOT=/path/to/hexagon-sdk-6.7
 # 1. P1 UFS measurement (decisive unknown #1) -- ~3 min on device
 make -C tools/ufs_bench android NDK="$ANDROID_NDK_HOME"
 bash tools/ufs_bench/run_ufs_bench.sh                                  # hot pass
-bash tools/ufs_bench/run_ufs_bench.sh --thermal-load-cmd 'sha256sum /dev/zero' \
-    --load-seconds 60 --throttle-seconds 1800                          # warm + throttled
+bash tools/ufs_bench/run_ufs_bench.sh --load-mode both --load-seconds 60 \
+    --sustained-seconds 1800 --throttle-threshold-c 40                 # post_load + sustained_load
 # -> tools/ufs_bench/results/ufs_sweep.jsonl; feed hot QD>=4 median/1000 into the
 #    calculator's flashGBps and QD1 p50 into flashLatUs
 

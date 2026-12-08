@@ -186,8 +186,11 @@ The `github-repo-review.md` §9 minimum-work list was implemented as five phase 
 * **ufs_bench is now strict**: `--direct 1` fails instead of silently going buffered. The
   adb flow always uses the ARM64 `ufs_bench.android` (verified via readelf before push) and
   rejects any result with `direct != 1`.
-* **Thermal labels are truthful**: `warm`/`throttled` passes only exist after real load
-  (`--thermal-load-cmd` / `--throttle-seconds`); the old always-"warm" mislabel is gone.
+* **Thermal labels are truthful**: `post_load`/`sustained_load` passes only exist after real
+  on-device load (the `--thermal-load` generator with a validated JSON completion record, or
+  `--device-load-cmd` via adb shell only), and `throttled` only when `--throttle-threshold-c`
+  is set and the measured battery temperature met it (criterion recorded); the old
+  always-"warm" mislabel is gone.
 * **Trace format gained a metadata row** (`meta.experts/layers/topk/model/revision`) and a
   per-token `phase` field (`prefill`/`decode`); `extract_routing.py` refuses non-40-layer
   traces unless `--expected-layers` overrides. Old traces without `meta` still load (the

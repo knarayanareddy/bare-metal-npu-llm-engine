@@ -11,7 +11,7 @@ kernel work before they exist.**
 | 1 | Sustained 1.8 MB random-read UFS throughput, hot and throttled | `tools/ufs_bench/` | `flashGBps` (hot QD≥4 median), `flashLatUs` (QD1 p50) | < 1.5 GB/s hot → decode story dies at 4.5 bpw |
 | 2 | Real routing locality (skew + LRU hit curve) | `tools/routing_trace/` | `zipf`, `cacheEfficiency` | LRU hit < 40% at the 3 GB cache fraction → stop/re-scope |
 | 3 | NPU-visible DRAM bandwidth | `tools/llama_baseline/` (llama.cpp `llama-bench` with HTP offload) or a UDMA ping-pong in the spike | `dramGBps` | < 20 GB/s → even 100%-hit decode < 12 tok/s |
-| 4 | Thermal + LMK behaviour under sustained streaming | `ufs_bench` warm pass + Android memory logs | raises/lowers 1–3 over time | sustained < 60% of hot numbers → re-scope |
+| 4 | Thermal + LMK behaviour under sustained streaming | `ufs_bench` post_load/sustained_load passes (proven on-device load) + Android memory logs | raises/lowers 1–3 over time | sustained < 60% of hot numbers → re-scope |
 | 5 | Real-model ground truth (prefill + decode tok/s) | `tools/llama_baseline/` (pinned llama.cpp, CPU-fallback detection) | `measuredTps` | baseline for every Gate comparison |
 
 `tools/llama_baseline/run_baseline.sh` records full provenance (llama.cpp pin, model path,
@@ -20,8 +20,9 @@ device list) and **refuses** to record a GPU run that silently fell back to CPU.
 ## Protocol
 
 1. **UFS** (`tools/ufs_bench/README.md`): cool phone, airplane mode, screen off, unplugged.
-   `bash tools/ufs_bench/run_ufs_bench.sh` runs the QD sweep hot + warm with battery
-   temperature. Save `results/ufs_sweep.jsonl` here as `ufs_sweep.<device>.jsonl`.
+   `bash tools/ufs_bench/run_ufs_bench.sh` runs the QD sweep hot (add
+   `--load-mode both --load-seconds 60 --sustained-seconds ...` for proven-load phases)
+   with battery temperatures and thermal-zone samples. Save `results/ufs_sweep.jsonl` here as `ufs_sweep.<device>.jsonl`.
 2. **Routing** (`tools/routing_trace/README.md`): record a trace over a representative prompt
    corpus (≥ 2k tokens), extract the curve, save `routing_curve.<checkpoint>.json` here.
 3. **DRAM bandwidth**: run `tools/llama_baseline/run_baseline.sh` with llama.cpp's
