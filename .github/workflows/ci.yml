@@ -106,6 +106,7 @@ jobs:
   qaic-generation:
     name: IDL generation (qaic from public source) + implementation signature match
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: fetch QAIC and fastrpc (public sources, pinned)
@@ -117,15 +118,28 @@ jobs:
           git -C /tmp/fastrpc-src checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
           echo "QAIC pin: $(git -C /tmp/qaic-src rev-parse HEAD)"
           echo "fastrpc pin: $(git -C /tmp/fastrpc-src rev-parse HEAD)"
-      - name: build qaic (Haskell/cabal)
+      - name: install GHC + cabal (apt, retry on dpkg lock)
         run: |
           set -e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ghc cabal-install
+          for i in 1 2 3 4 5 6; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ghc cabal-install; then
+              break
+            fi
+            echo "apt attempt $i failed (lock?); retrying in 15s"
+            [ "$i" = 6 ] && exit 1
+            sleep 15
+          done
+          ghc --version
+          cabal --version
+      - name: build qaic (cabal)
+        run: |
+          set -e
           cd /tmp/qaic-src/src
           cabal update
           cabal build exe:qaic
-          install -D "$(cabal list-bin exe:qaic)" "$HOME/bin/qaic"
+          QAI_BIN=$(cabal list-bin exe:qaic)
+          echo "built qaic: $QAI_BIN"
+          install -D "$QAI_BIN" "$HOME/bin/qaic"
           echo "$HOME/bin" >> "$GITHUB_PATH"
       - name: generate s23.h / s23_stub.c / s23_skel.c from s23.idl
         run: |
