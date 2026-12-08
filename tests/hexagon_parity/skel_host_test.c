@@ -1,26 +1,32 @@
-/* skel_host_test -- host verification of the DSP skel dispatch (Phase 3).
+/* skel_host_test -- host verification of the DSP implementation + IDL method contract.
  *
- * Compiles hexagon/skel/s23_skel.c with -DS23_HOST_TEST (the DSP entry layer downgraded to
+ * Compiles hexagon/skel/s23_impl.c with -DS23_HOST_TEST (the DSP entry layer downgraded to
  * plain C) and proves the logic that MUST work before any device run:
  *   - fixture GEMM/GDN produce exactly the reference-kernel output (dispatch + offsets
  *     + real weights wired correctly -- never uninitialized memory);
  *   - every bounds/alignment/shape/magic/opcode error is rejected with the right code;
  *   - the response lands at the buffer tail and the request is not clobbered;
  *   - PING measures a NON-ZERO cycle count (counter wiring works; 0 would mean the Gate C
- *     measurement would silently report garbage).
+ *     measurement would silently report garbage);
+ *   - the IDL method contract (s23_open/s23_close/s23_invoke as the generated skel calls
+ *     them): small-integer handle; method returns 0 whenever a response header was
+ *     written (expected op errors travel in resp->status -- FastRPC may discard rout
+ *     data on nonzero method return); nonzero only when no response can be written.
  *
  * This is NOT a device run: cycles here are monotonic-ns stand-ins and DSP/HVX behavior is
- * unverified until hexagon/build_skel.sh + deploy_spike.sh run on real hardware.
+ * unverified until hexagon/build_skel.sh + deploy_spike.sh run on real hardware. The
+ * generated marshalling (s23_skel.c/s23_stub.c from qaic) is NOT exercised here either --
+ * CI compiles those separately when QAIC is available (the qaic-generation job).
  */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "s23_idl_api.h"
 #include "../../hexagon/kernels/s23_fixture.h"
 
 int s23_dispatch(uint8_t *buf, uint64_t len);
-int s23_invoke(uint8_t *buf, int len, uint64_t *cycles_out);
 
 static int failures = 0;
 #define CHECK(cond, ...) do { \
@@ -33,14 +39,13 @@ static int test_ping_cycles(void) {
   memset(buf, 0, (size_t)len);
   s23_req_hdr_t *hdr = (s23_req_hdr_t *)buf;
   hdr->magic = S23_MAGIC; hdr->op = S23_OP_PING;
-  uint64_t cycles = 0;
-  int st = s23_invoke(buf, (int)len, &cycles);
+  int rc = s23_invoke(0, buf, (int)len);
   s23_resp_hdr_t *resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
-  CHECK(st == S23_OK, "ping status %d", st);
+  CHECK(rc == 0, "ping method return %d (0 = response written)", rc);
+  CHECK(resp->status == S23_OK, "ping op status %d", resp->status);
   CHECK(resp->magic == S23_MAGIC && resp->op == S23_OP_PING, "ping resp header");
   CHECK(resp->cycles > 0, "ping cycles must be non-zero (got %llu)",
         (unsigned long long)resp->cycles);
-  CHECK(cycles == resp->cycles, "invoke must report the same cycle count");
   free(buf);
   return 0;
 }
@@ -160,13 +165,51 @@ static int test_bounds_rejections(void) {
   return 0;
 }
 
+static int test_idl_method_contract(void) {
+  /* the exact contract the generated skel relies on (s23_impl.c s23_invoke):
+   *   0  <=> a valid s23_resp_hdr_t was written (op status may still be an error);
+   *   !0 <=> no response could be written (bad parameters / too-small buffer) */
+  uint64_t len = 128;
+  uint8_t *buf = aligned_alloc(64, (size_t)len);
+  s23_resp_hdr_t *resp;
+
+  /* parameter validation happens BEFORE any pointer arithmetic */
+  CHECK(s23_invoke(0, NULL, (int)len) != 0, "NULL buf must be a parameter error");
+  CHECK(s23_invoke(0, buf, 0) != 0, "len 0 must be a parameter error");
+  CHECK(s23_invoke(0, buf, -5) != 0, "negative len must be a parameter error");
+  CHECK(s23_invoke(0, buf, (int)(sizeof(s23_req_hdr_t) + sizeof(s23_resp_hdr_t) - 1)) != 0,
+        "too-small buffer must be a parameter error (no response possible)");
+
+  /* expected op errors: method returns 0, status travels in the response tail */
+  memset(buf, 0, (size_t)len);
+  ((s23_req_hdr_t *)buf)->magic = S23_MAGIC;
+  ((s23_req_hdr_t *)buf)->op = 999;                       /* unknown op */
+  CHECK(s23_invoke(0, buf, (int)len) == 0, "unknown op: method must return 0 (resp written)");
+  resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
+  CHECK(resp->status == S23_ERR_OP, "unknown op status %d", resp->status);
+
+  memset(buf, 0, (size_t)len);
+  ((s23_req_hdr_t *)buf)->magic = 0xdead;                 /* untrusted request: no resp */
+  CHECK(s23_invoke(0, buf, (int)len) != 0, "bad magic: method must NOT claim a response");
+
+  /* open/close: small integer handle, never a heap pointer */
+  remote_handle64 h = (remote_handle64)-1;
+  CHECK(s23_open("unused", &h) == 0, "open must succeed");
+  CHECK(h == 0, "handle must be the small integer 0 (got %llu)", (unsigned long long)h);
+  CHECK(s23_close(h) == 0, "close must succeed");
+  CHECK(s23_open("unused", NULL) != 0, "open with NULL out must be a parameter error");
+  free(buf);
+  return 0;
+}
+
 int main(void) {
   test_ping_cycles();
   test_gemm_fixture();
   test_gdn_fixture();
   test_bounds_rejections();
+  test_idl_method_contract();
   if (failures) { printf("skel_host_test: %d FAILURES\n", failures); return 1; }
-  printf("skel_host_test: all checks passed (host dispatch logic verified; "
-         "DSP/HVX behavior remains device-unverified)\n");
+  printf("skel_host_test: all checks passed (host dispatch + IDL contract verified; "
+         "generated marshalling and DSP/HVX behavior remain unverified here) \n");
   return 0;
 }

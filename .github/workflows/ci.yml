@@ -96,7 +96,91 @@ jobs:
       - uses: actions/checkout@v4
       - name: JNI syntax check + spike --local parity
         run: bash android/tests/s23_jni_syntax_test.sh
+      - name: generated-ABI-only policy (no manual remote_handle64_invoke / scalar packing / URIs)
+        run: bash android/tests/no_manual_abi_test.sh
       - name: cmake host build of the spike
         run: |
           bash android/build_spike.sh --host
           ./android/build-host/s23_spike --local --parity
+
+  qaic-generation:
+    name: IDL generation (qaic from public source) + implementation signature match
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch QAIC and fastrpc (public sources, pinned)
+        run: |
+          set -e
+          git clone https://github.com/qualcomm/QAIC /tmp/qaic-src
+          git -C /tmp/qaic-src checkout a66a0019fb488abae955bbc9b3a9de3dc15962d0
+          git clone https://github.com/qualcomm/fastrpc /tmp/fastrpc-src
+          git -C /tmp/fastrpc-src checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
+          echo "QAIC pin: $(git -C /tmp/qaic-src rev-parse HEAD)"
+          echo "fastrpc pin: $(git -C /tmp/fastrpc-src rev-parse HEAD)"
+      - name: install GHC + cabal (apt, retry on dpkg lock)
+        run: |
+          set -e
+          for i in 1 2 3 4 5 6; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ghc cabal-install; then
+              break
+            fi
+            echo "apt attempt $i failed (lock?); retrying in 15s"
+            [ "$i" = 6 ] && exit 1
+            sleep 15
+          done
+          ghc --version
+          cabal --version
+      - name: build qaic from public source (tools/build_qaic_public.sh)
+        run: |
+          set -e
+          out=$(bash tools/build_qaic_public.sh 2>&1) \
+            || { printf '%s\n' "$out" | grep -E ':[0-9]+:[0-9]+: error|error:' | head -10 | sed 's/^/::error::qaic-err: /'
+                 printf '%s\n' "$out" | grep -B2 -A6 -E ':[0-9]+:[0-9]+: error' | head -60 | sed 's/^/::error::qaic-ctx: /'
+                 printf '%s\n' "$out" | tail -15 | sed 's/^/::error::qaic-tail: /'; exit 1; }
+          QAI_BIN=$(printf '%s\n' "$out" | tail -1)
+          echo "qaic: $QAI_BIN"
+          install -D "$QAI_BIN" "$HOME/bin/qaic"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: generate s23.h / s23_stub.c / s23_skel.c from s23.idl
+        run: |
+          set -e
+          mkdir -p /tmp/gen
+          "$HOME/bin/qaic" -mdll -o /tmp/gen -I /tmp/fastrpc-src/idl hexagon/skel/s23.idl
+          for f in /tmp/gen/s23.h /tmp/gen/s23_stub.c /tmp/gen/s23_skel.c; do
+            test -s "$f" || { echo "missing generated $f"; ls -la /tmp/gen; exit 1; }
+          done
+          echo "generated: $(ls /tmp/gen)"
+      - name: generated contract checks (URI, entry point, method table)
+        run: |
+          fail=0
+          chk() { desc="$1"; shift; if "$@" >/dev/null 2>&1; then echo "ok: $desc"; else echo "FAIL: $desc"; fail=1; fi; }
+          chk "s23.h names the s23_skel_handle_invoke entry" grep -q 's23_skel_handle_invoke' /tmp/gen/s23.h
+          chk "URI names libs23_skel.so (matches the built skel filename)" grep -q 'libs23_skel.so' /tmp/gen/s23.h
+          chk "generated skel calls __QAIC_IMPL(s23_invoke)" grep -q '__QAIC_IMPL(s23_invoke)' /tmp/gen/s23_skel.c
+          chk "generated skel calls __QAIC_IMPL(s23_open)" grep -q '__QAIC_IMPL(s23_open)' /tmp/gen/s23_skel.c
+          chk "generated skel calls __QAIC_IMPL(s23_close)" grep -q '__QAIC_IMPL(s23_close)' /tmp/gen/s23_skel.c
+          chk "s23.h declares s23_invoke(remote_handle64, unsigned char*, int)" grep -qE '__QAIC_HEADER\(s23_invoke\)\(remote_handle64' /tmp/gen/s23.h
+          chk "s23.h declares s23_open(const char*, remote_handle64*)" grep -qE '__QAIC_HEADER\(s23_open\)\(const char' /tmp/gen/s23.h
+          chk "s23.h declares s23_close(remote_handle64)" grep -qE '__QAIC_HEADER\(s23_close\)\(remote_handle64' /tmp/gen/s23.h
+          chk "s23_invoke takes (remote_handle64, unsigned char*, int)" grep -qE '__QAIC_HEADER\(s23_invoke\)\(remote_handle64 [^,]*, unsigned char\* [^,]*, int [^)]*\)' /tmp/gen/s23.h
+          if [ "$fail" != 0 ]; then
+            echo "::error::contract check failed; dumping the generated declarations:"
+            grep -nE 's23_open|s23_close|s23_invoke|_URI|skel_handle' /tmp/gen/s23.h | head -25 | sed 's/^/::error::gen-h: /'
+            grep -nE '__QAIC_IMPL|_skel_handle_invoke|skel_method' /tmp/gen/s23_skel.c | head -15 | sed 's/^/::error::gen-skel: /'
+            exit 1
+          fi
+      - name: compile s23_impl.c against the GENERATED header (signature match enforced by the compiler)
+        run: |
+          set -e
+          cc -fsyntax-only -Wall -Wextra -Werror -DS23_HOST_TEST -DS23_USE_GENERATED_HEADER \
+             -I /tmp/gen -I /tmp/fastrpc-src/inc -I hexagon/skel \
+             hexagon/skel/s23_impl.c
+          echo "ok: implementation signatures match the generated s23.h exactly"
+      - name: syntax-check the generated CPU stub + DSP skel against public headers
+        run: |
+          set -e
+          cc -fsyntax-only -DS23_USE_GENERATED_HEADER -I /tmp/gen -I /tmp/fastrpc-src/inc /tmp/gen/s23_stub.c
+          echo "ok: generated s23_stub.c compiles (CPU side)"
+          cc -fsyntax-only -DS23_USE_GENERATED_HEADER -I /tmp/gen -I /tmp/fastrpc-src/inc /tmp/gen/s23_skel.c
+          echo "ok: generated s23_skel.c compiles (DSP side)"

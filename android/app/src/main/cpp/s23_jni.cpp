@@ -48,7 +48,8 @@ Java_com_s23engine_s23_S23Native_nativeOpen(JNIEnv *, jclass, jint sessions) {
   int n = (int)sessions;
   if (n < 1 || n > S23_MAX_SESSIONS) return 0;
   ctx_reset();
-  const char *uri = "file://s23_skel.so:/s23_invoke";
+  /* generated URI from s23.idl -- never a hand-written "file://<so>:/<symbol>" */
+  const char *uri = s23_URI "&_dom=cdsp";
   for (int i = 0; i < n; i++) {
     if (s23_rpc_open(&g_ctx.rpc[i], uri) != 0) {
       for (int j = 0; j < i; j++) s23_rpc_close(&g_ctx.rpc[j]);
