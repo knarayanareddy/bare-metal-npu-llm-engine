@@ -21,3 +21,4 @@ android/build/
 android/build-host/
 hexagon/build/
 hexagon/gen/
+tests/hexagon_parity/skel_host_test
