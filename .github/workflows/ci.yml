@@ -29,6 +29,119 @@ jobs:
           grep -qx '22' .nvmrc
           grep -q '"node": ">=22.12.0"' package.json
 
+  ndk-build:
+    name: "NDK build (Android AArch64 CLI + generated stub) [infrastructure, NOT device evidence]"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NDK_VERSION: r27c   # pinned; recorded in DEVICE_READINESS.md
+    steps:
+      - uses: actions/checkout@v4
+      - name: install GHC + cabal (for qaic)
+        run: |
+          set -e
+          for i in 1 2 3 4 5 6; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ghc cabal-install; then break; fi
+            [ "$i" = 6 ] && exit 1
+            sleep 15
+          done
+      - name: cache the pinned NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/ndk
+          key: android-ndk-${{ env.NDK_VERSION }}-linux-x86_64
+      - name: install the pinned NDK
+        run: |
+          set -e
+          if [ ! -f /opt/ndk/build/cmake/android.toolchain.cmake ]; then
+            sudo mkdir -p /opt/ndk
+            curl -fsSL -o /tmp/ndk.zip "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+            sudo unzip -q /tmp/ndk.zip -d /tmp/ndk-x
+            sudo cp -a /tmp/ndk-x/android-ndk-${NDK_VERSION}/. /opt/ndk/
+          fi
+          grep Pkg.Revision /opt/ndk/source.properties | sed 's/^/::notice::NDK /'
+          echo "ANDROID_NDK_HOME=/opt/ndk" >> "$GITHUB_ENV"
+      - name: build qaic (public source) + fetch fastrpc headers (pinned)
+        run: |
+          set -e
+          out=$(bash tools/build_qaic_public.sh 2>&1) \
+            || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::qaic: /'; exit 1; }
+          QAI_BIN=$(printf '%s\n' "$out" | tail -1)
+          install -D "$QAI_BIN" "$HOME/bin/qaic"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git clone https://github.com/qualcomm/fastrpc /tmp/fastrpc-src >/dev/null 2>&1
+          git -C /tmp/fastrpc-src checkout -q cee3789f0dad7238908acf3c6fded7d17a71ba6a
+      - name: NDK compile of the GENERATED stub (compile-only; linking needs the SDK's libcdsprpc.so)
+        run: |
+          set -e
+          gen=/tmp/gen && mkdir -p "$gen"
+          qaic -mdll -o "$gen" -I /tmp/fastrpc-src/idl hexagon/skel/s23.idl
+          CLANG="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          out=$("$CLANG" -fsyntax-only -Wall -Wextra -Werror -I "$gen" -I /tmp/fastrpc-src/inc "$gen/s23_stub.c" 2>&1) \
+            || { printf '%s\n' "$out" | tail -15 | sed 's/^/::error::stub-ndk: /'; exit 1; }
+          echo "ok: generated s23_stub.c compiles with the pinned NDK for aarch64"
+      - name: NDK build of the CLI (local-reference backend)
+        run: |
+          set -e
+          cd android
+          out=$(S23_FASTRPC_MODE=local-reference bash build_spike.sh --ndk 2>&1) \
+            || { printf '%s\n' "$out" | tail -20 | sed 's/^/::error::ndk-build: /'; exit 1; }
+          printf '%s\n' "$out" | tail -4
+      - name: AArch64 ELF verification
+        run: |
+          set -e
+          for f in android/build/s23_spike android/build/libs23_jni.so; do
+            readelf -h "$f" > /tmp/elf.txt
+            grep -q 'Machine:.*AArch64' /tmp/elf.txt \
+              || { echo "::error::$f is not an AArch64 ELF"; cat /tmp/elf.txt; exit 1; }
+            echo "ok: $f is AArch64"
+          done
+          echo "::notice::These artifacts prove the NDK cross-build only. They are NOT device evidence."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ndk-aarch64-artifacts
+          path: |
+            android/build/s23_spike
+            android/build/libs23_jni.so
+
+  hexagon-sdk-build:
+    name: "Hexagon SDK build (v73 skel) [self-hosted + licensed SDK: SKIPPED unless dispatched]"
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, hexagon-sdk]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: build the v73 skel with the licensed SDK
+        run: |
+          set -e
+          bash hexagon/build_skel.sh
+          readelf -h hexagon/build/libs23_skel.so > /tmp/elf.txt
+          grep -qE 'Machine:.*(Hexagon|DSP6|QUALCOMM)' /tmp/elf.txt \
+            || { echo "::error::libs23_skel.so is not a Hexagon ELF"; cat /tmp/elf.txt; exit 1; }
+          echo "::notice::Hexagon-built evidence: record the SDK/hexagon-clang versions here and in DEVICE_READINESS.md"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hexagon-v73-skel
+          path: hexagon/build/libs23_skel.so
+
+  s23-device:
+    name: "S23 device evidence [self-hosted device runner: SKIPPED unless dispatched]"
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, s23-device]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: read-only preflight
+        run: bash tools/device_preflight.sh --out measurements/evidence/preflight.json
+      - name: deploy + parity with evidence capture
+        run: bash android/deploy_spike.sh --parity
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s23-device-evidence
+          path: measurements/evidence/
+
   web:
     name: web report (typecheck, tests, build)
     runs-on: ubuntu-latest
@@ -73,6 +186,18 @@ jobs:
         run: python3 -m unittest discover -s tools/routing_trace/tests -v
       - name: llama_baseline mock tests
         run: bash tools/llama_baseline/tests/mock_bench_test.sh
+      - name: device_preflight + deploy_spike mock-adb tests (read-only, gates, evidence)
+        run: |
+          bash tools/tests/mock_adb_test.sh
+          ok='{"schema":"s23-spike-parity","ping_rtt_ms":0.05,"ping_cycles":1,"gemm_max_abs_err":1e-7,"gemm_cycles":1,"gdn_max_abs_err":1e-8,"gdn_cycles":1,"rc":0}'
+          bad='{"schema":"s23-spike-parity","ping_rtt_ms":0.05,"ping_cycles":0,"gemm_max_abs_err":0,"gemm_cycles":0,"gdn_max_abs_err":0,"gdn_cycles":0,"rc":0}'
+          printf '%s\n' "$ok" > /tmp/gate_ok.json
+          printf '%s\n' "$bad" > /tmp/gate_bad.json
+          python3 tools/strict_parity_gate.py /tmp/gate_ok.json
+          if python3 tools/strict_parity_gate.py /tmp/gate_bad.json; then
+            echo "::error::strict_parity_gate must reject zero cycles"; exit 1
+          fi
+          echo "strict_parity_gate: ok"
       - name: fastrpc_ring host test
         run: |
           cc -O2 -Wall -Wextra -Werror -o /tmp/ring_test tests/fastrpc_ring_host_test.c android/app/src/main/cpp/rpcmem_buffer.c

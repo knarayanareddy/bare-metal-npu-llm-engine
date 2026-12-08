@@ -273,6 +273,99 @@
         }
       },
       "additionalProperties": true
+    },
+    {
+      "title": "device-preflight",
+      "description": "Read-only device/toolchain inventory produced by tools/device_preflight.sh. fastrpc_nodes entries are shell-uid probes only; ordinary app-UID access is never inferred from them.",
+      "type": "object",
+      "required": [
+        "schema",
+        "read_only",
+        "device",
+        "toolchain",
+        "git"
+      ],
+      "properties": {
+        "schema": {
+          "const": "device-preflight"
+        },
+        "read_only": {
+          "const": true
+        },
+        "device": {
+          "type": "object"
+        },
+        "toolchain": {
+          "type": "object"
+        },
+        "git": {
+          "type": "object"
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "device-evidence",
+      "description": "Index over the raw captured files of one deploy_spike run (see measurements/evidence/<utc>-<commit>/). The raw files are the evidence; device_parity_pass may only be true when the strict gate accepted rc=0 with nonzero cycle counts.",
+      "type": "object",
+      "required": [
+        "schema",
+        "commit",
+        "stage_reached",
+        "exit_code",
+        "device_parity_pass",
+        "artifacts",
+        "raw_files"
+      ],
+      "properties": {
+        "schema": {
+          "const": "device-evidence"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "stage_reached": {
+          "enum": [
+            "ping-refused",
+            "ping-failed",
+            "ping-ok",
+            "parity"
+          ]
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "device_parity_pass": {
+          "type": "boolean"
+        },
+        "backend": {
+          "enum": [
+            "fastrpc-generated-idl"
+          ]
+        },
+        "serial": {
+          "type": "string"
+        },
+        "unsigned_pd_rc": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "artifacts": {
+          "type": "object"
+        },
+        "raw_files": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
     }
   ]
 }
