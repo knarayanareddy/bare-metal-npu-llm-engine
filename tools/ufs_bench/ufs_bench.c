@@ -95,10 +95,8 @@ static int ensure_file(const char *path, size_t size_mb) {
   struct stat st;
   if (fstat(fd, &st) == 0 && st.st_size >= (off_t)(size_mb * 1024 * 1024)) return fd;
   fprintf(stderr, "creating %s (%zu MB)...\n", path, size_mb);
-  char *z = calloc(1, 1 << 20);
-  if (!z) { perror("calloc"); exit(1); }
+  static char z[1 << 20];   /* zero-filled; deterministic file content, no allocator */
   for (size_t i = 0; i < size_mb; i++) if (write(fd, z, 1 << 20) != 1 << 20) { perror("write"); exit(1); }
-  free(z);
   return fd;
 }
 

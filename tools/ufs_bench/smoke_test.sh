@@ -38,8 +38,14 @@ assert r["mbps"] > 0, r
 print("ufs_bench seq smoke ok:", r["mbps"], "MB/s")
 EOF
 
-# -- strict mode refuses buffered I/O when O_DIRECT is unavailable (tmpfs usually rejects it)
-if ./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --seconds 1 --json > "$TMP/strict.json" 2> "$TMP/strict.err"; then
+# -- strict mode refuses buffered I/O when O_DIRECT is unavailable (kernel-dependent on
+# tmpfs: old kernels reject O_DIRECT on /dev/shm, newer ones support it -- both behaviors
+# are legitimate, so the expectations below are derived from the probe, not assumed)
+DIRECT_AVAILABLE=0
+if [ ! -d /dev/shm ]; then
+  echo "ufs_bench strict-direct: skipped (no /dev/shm on this system)"
+elif ./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --seconds 1 --json > "$TMP/strict.json" 2> "$TMP/strict.err"; then
+  DIRECT_AVAILABLE=1
   # this filesystem supports O_DIRECT -> strict run succeeded; still assert direct was honored
   python3 -c "import json,sys; r=json.load(open('$TMP/strict.json')); assert r['direct']==1, r; print('ufs_bench strict-direct ok: O_DIRECT available here, honored')"
 else
@@ -49,14 +55,20 @@ else
   [ ! -s "$TMP/strict.json" ] || { echo "strict mode must not emit JSON"; exit 1; }
   echo "ufs_bench strict-direct ok: refused buffered fallback (exit 2)"
 fi
-# explicit fallback is allowed but reported as direct: 0
-./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --allow-buffered-fallback --seconds 1 --json 2>/dev/null > "$TMP/fallback.json" || true
-python3 - "$TMP/fallback.json" << 'EOF'
-import json, sys
+if [ -d /dev/shm ]; then
+  # --allow-buffered-fallback must NEVER silently downgrade a working O_DIRECT run
+  ./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --allow-buffered-fallback --seconds 1 --json 2>/dev/null > "$TMP/fallback.json" || true
+  DIRECT_AVAILABLE="$DIRECT_AVAILABLE" python3 - "$TMP/fallback.json" << 'EOF'
+import json, os, sys
 r = json.load(open(sys.argv[1]))
-assert r["direct"] == 0, r   # honest reporting when the fallback is explicitly allowed
-print("ufs_bench fallback reporting ok: direct = 0")
+if os.environ["DIRECT_AVAILABLE"] == "1":
+    assert r["direct"] == 1, r   # O_DIRECT works here: the flag must not weaken it
+    print("ufs_bench fallback reporting ok: direct stays 1 when O_DIRECT is available")
+else:
+    assert r["direct"] == 0, r   # honest reporting when the fallback is explicitly allowed
+    print("ufs_bench fallback reporting ok: direct = 0 (explicitly allowed fallback)")
 EOF
+fi
 
 rm -f /dev/shm/ufs_strict.bin
 echo "ufs_bench: all smoke tests passed"
