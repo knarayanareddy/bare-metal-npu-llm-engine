@@ -62,6 +62,7 @@ fi
 cmake -B build -S . \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
   $QAIC_CMAKE_ARG
 cmake --build build -j
 
