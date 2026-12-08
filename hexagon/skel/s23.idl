@@ -1,0 +1,16 @@
+/* s23.idl -- FastRPC interface for the s23 skel (minimum Hexagon slice).
+ *
+ * One method: hand the skel a shared rpcmem buffer carrying the request at its head and
+ * the response at its tail (see s23_iface.h). qaic-idl generates the CPU stub and the DSP
+ * skel glue; the skel-side entry body lives in s23_skel.c (__QAIC_SKEL(s23_invoke)).
+ *
+ *   qaic-idl -I $HEXAGON_SDK_ROOT/incs -mdll -o gen s23.idl   (see ../build_skel.sh)
+ *
+ * UNVERIFIED: requires the Hexagon SDK 6.7 toolchain (qaic-idl) to build.
+ */
+interface s23
+{
+  /** buf: [in, out] sequence carrying s23_req_hdr_t at offset 0 and s23_resp_hdr_t at
+   *  the tail; len >= sizeof(s23_req_hdr_t) + sizeof(s23_resp_hdr_t), 64-byte aligned. */
+  int32 invoke([in, out] sequence<octet> buf);
+};

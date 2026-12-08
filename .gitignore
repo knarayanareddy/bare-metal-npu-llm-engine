@@ -14,3 +14,11 @@ tools/ufs_bench/ufs_bench
 tools/ufs_bench/ufs_bench.android
 prototype/results/asan_smoke.json
 prototype/results/regression_probe.json
+prototype/results-scratch/
+tools/ufs_bench/tests/tmp/
+tools/ufs_bench/results/
+android/build/
+android/build-host/
+hexagon/build/
+hexagon/gen/
+tests/hexagon_parity/skel_host_test

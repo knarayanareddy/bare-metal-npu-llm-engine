@@ -5,6 +5,30 @@ on:
   pull_request:
 
 jobs:
+  hygiene:
+    name: repo hygiene (shell syntax, no tracked ELF, Node pin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n on every tracked shell script
+        run: |
+          set -e
+          for f in $(git ls-files '*.sh'); do bash -n "$f" && echo "ok: $f"; done
+      - name: no tracked ELF binaries
+        run: python3 tools/check_no_elf.py
+      - name: no world-writable or non-executable-script oddities
+        run: |
+          set -e
+          for f in $(git ls-files '*.sh'); do
+            test -f "$f"
+            mode=$(git ls-files -s "$f" | awk '{print $1}')
+            [ "$mode" = "100755" ] || { echo "error: $f is $mode, expected 100755 (executable bit)"; exit 1; }
+          done
+      - name: Node version pin (.nvmrc + engines)
+        run: |
+          grep -qx '22' .nvmrc
+          grep -q '"node": ">=22.12.0"' package.json
+
   web:
     name: web report (typecheck, tests, build)
     runs-on: ubuntu-latest
@@ -12,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
@@ -20,36 +44,59 @@ jobs:
       - run: npm run build
 
   prototype:
-    name: C prototype (regression + demo)
+    name: C prototype (regression + demo + idempotent reproduce)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build + sanitizer + determinism + mechanism metrics
         run: bash prototype/tests/regression.sh
-      - name: Full demo smoke (regenerates results)
-        run: bash prototype/run_demo.sh
+      - name: reproduce.sh must pass and leave the tree clean
+        run: |
+          bash reproduce.sh
+          git status --porcelain=v1 | tee /tmp/dirty
+          test ! -s /tmp/dirty
 
   tools:
-    name: measurement tools (unit tests)
+    name: measurement tools (unit + mock tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: ufs_bench host build + smoke
+      - name: ufs_bench host build + smoke + mock-adb safety tests
         run: |
-          make -C tools/ufs_bench
+          make -C tools/ufs_bench clean all
           bash tools/ufs_bench/smoke_test.sh
-      - name: routing_trace extractor tests
+          bash tools/ufs_bench/tests/mock_adb_test.sh
+      - name: routing_trace tests (extractor + recorder helpers)
         run: python3 -m unittest discover -s tools/routing_trace/tests -v
+      - name: llama_baseline mock tests
+        run: bash tools/llama_baseline/tests/mock_bench_test.sh
+      - name: fastrpc_ring host test
+        run: |
+          cc -O2 -Wall -Wextra -Wpedantic -Werror -o /tmp/ring_test tests/fastrpc_ring_host_test.c
+          /tmp/ring_test
 
   hexagon-parity:
-    name: kernel parity harness (host reference vs float64 oracle)
+    name: kernel parity + skel dispatch (host reference vs float64 oracle)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build + run parity tests
         run: |
-          make -C tests/hexagon_parity
+          make -C tests/hexagon_parity clean all
           ./tests/hexagon_parity/parity_test
+          ./tests/hexagon_parity/skel_host_test
+
+  android-host:
+    name: android spike (host syntax + local-dispatch parity)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JNI syntax check + spike --local parity
+        run: bash android/tests/s23_jni_syntax_test.sh
+      - name: cmake host build of the spike
+        run: |
+          bash android/build_spike.sh --host
+          ./android/build-host/s23_spike --local --parity

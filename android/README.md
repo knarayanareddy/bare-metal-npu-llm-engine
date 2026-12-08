@@ -1,39 +1,32 @@
-# android/ — host-side scaffold for the phone engine (Phase 5)
-
-The CPU half of the spike: an Android library that opens FastRPC sessions to the cDSP, streams
-expert bytes through an rpcmem ring, and calls the skel in `../../hexagon/`. This is a
-scaffold — it is structured to compile against the Hexagon SDK 6.7 + Android NDK r28b (the
-llama.cpp snapdragon container has both), with the generated-stub calls marked `ADAPT`.
+# android/ — the CPU side of the minimum FastRPC spike
 
 ```
-app/src/main/cpp/s23_jni.cpp     JNI bridge (the only file that knows FastRPC)
-app/src/main/cpp/fastrpc_ring.h  double-buffered rpcmem ring (host-compilable for tests)
+app/src/main/cpp/fastrpc_ring.h   rpcmem ring (init/term, atomics, bounds, failure cleanup)
+app/src/main/cpp/s23_rpc.h        one call seam: FastRPC (device) or local dispatch (host)
+app/src/main/cpp/s23_spike.cpp    CLI spike: --ping / --gemm / --gdn / --parity (device
+                                  parity harness) -- preferred over an APK for bring-up
+app/src/main/cpp/s23_jni.cpp      JNI bridge (nativeOpen/nativeGemm/nativeGdnStep; real
+                                  weights + scales, bounds-checked, sessions honored)
+CMakeLists.txt                    builds s23_spike + libs23_jni (NDK or host)
+build_spike.sh                    NDK/host builds with exact missing-dependency errors
+deploy_spike.sh                   adb push + run + --parity harness on the phone
+tests/s23_jni_syntax_test.sh      HOST verification (CI): stub-JNI syntax check, spike
+                                  build + --local parity run against the skel dispatch
+tests/jni_stub/jni.h              minimal JNI surface for the syntax check only
 ```
 
-## Java/Kotlin surface
+## Verified here (host, CI)
 
-```java
-class S23Engine {
-  static { System.loadLibrary("s23engine"); }
-  static native long nativeOpen(int sessions);
-  static native int  nativeGemm(long h, float[] x, float[] out, int rows, int k, int m);
-  static native void nativeClose(long h);
-}
-```
+`bash android/tests/s23_jni_syntax_test.sh` — compiles `s23_jni.cpp` (stub JNI; proves the
+include-path fix), compiles `s23_spike.cpp`, and runs the spike end-to-end in `--local`
+mode: seeded real-weight fixtures through the skel dispatch with exact reference parity and
+non-zero cycle counts. `tests/fastrpc_ring_host_test` covers the ring's state machine,
+bounds rejections and allocation-failure cleanup.
 
-## Build
+## UNVERIFIED (needs NDK + Hexagon SDK + device)
 
-1. Use the cross-toolchain container (see `../../hexagon/README.md`) or a local
-   Android Studio + NDK r28b + Hexagon SDK 6.7 install.
-2. CMake/ndk-build your library from `app/src/main/cpp`, linking `libcdsprpc.so`,
-   `liblog.so`, and the generated FastRPC stub for `s23_iface.h`.
-3. `adb push` the skel `.so` to `/data/local/tmp` (unsigned PD) and the APK/library as usual.
-
-## P1 hooks
-
-* The UFS measurement tools (`tools/ufs_bench`) run first — Gate A before any of this is
-  performance-relevant.
-* The rpcmem ring size is the P4 expert window: two slots of one layer-set (~3.5 MB at real
-  scale), matching the VTCM double-buffer in `prototype/README.md`.
-* Memory: watch `lmkd` while holding the 3–6 GB expert cache; the roadmap's Android memory
-  risk is real and unmeasured.
+The real builds (`bash android/build_spike.sh` → ARM64 binaries linking `libcdsprpc.so`)
+and any on-device run (`bash android/deploy_spike.sh --parity`) have **not** been executed
+in this environment: no NDK, no Hexagon SDK, no adb device. Each script fails with an exact
+missing-dependency message instead of half-working. The first successful `--parity` run on
+the S23 is the FastRPC bring-up evidence tracked in `../DEVICE_READINESS.md`.

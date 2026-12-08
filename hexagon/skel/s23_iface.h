@@ -1,8 +1,18 @@
-/* s23_iface.h -- CPU <-> DSP wire interface for the minimum Hexagon slice (Phase 5).
+/* s23_iface.h -- CPU <-> DSP wire interface for the minimum Hexagon FastRPC spike.
  *
  * Fixed-layout request/response records exchanged through rpcmem buffers. The same header is
  * included by the CPU side (android/app/src/main/cpp) and the DSP skel (hexagon/skel), so the
  * ABI is defined once. Buffers are 64-byte aligned; scalars are little-endian.
+ *
+ * Status codes are explicit; measurements never silently degrade:
+ *   0    ok
+ *   -1   buffer too small for header + response
+ *   -2   bad magic
+ *   -3   unknown op
+ *   -4   offset/size out of bounds
+ *   -5   misaligned offset (all payload offsets must be 64-byte aligned)
+ *   -6   inconsistent shape (rows/K/m/groups vs buffer size)
+ *   -10  cycle counter unsupported on this build (a measurement is never faked)
  */
 #ifndef S23_IFACE_H
 #define S23_IFACE_H
@@ -20,7 +30,24 @@ enum {
   S23_OP_GDN_STEP  = 3,  /* one Gated DeltaNet decode step (state in/out)            */
 };
 
-enum { S23_MAGIC = 0x53323331u }; /* "S231" */
+enum {
+  S23_OK            = 0,
+  S23_ERR_TOO_SMALL = -1,
+  S23_ERR_MAGIC     = -2,
+  S23_ERR_OP        = -3,
+  S23_ERR_BOUNDS    = -4,
+  S23_ERR_ALIGN     = -5,
+  S23_ERR_SHAPE     = -6,
+  S23_ERR_NO_CYCLES = -10,
+};
+
+enum { S23_MAGIC = 0x53323331u };     /* "S231" */
+enum { S23_ALIGN = 64 };              /* payload offsets must be multiples of this */
+
+/* bounds check for a payload region [off, off+size) inside a buffer of `len` bytes */
+#define S23_OFF_OK(len, off, size) \
+  ((size) <= (len) && (off) >= sizeof(s23_req_hdr_t) && \
+   (off) <= (len) - (size) && (off) + (size) <= (len))
 
 typedef struct {
   uint32_t magic;      /* S23_MAGIC */
@@ -32,9 +59,9 @@ typedef struct {
 typedef struct {
   uint32_t magic;
   uint32_t op;
-  int32_t  status;     /* 0 ok, negative AEE error */
+  int32_t  status;     /* S23_OK or S23_ERR_*                                      */
   uint32_t reserved;
-  uint64_t cycles;     /* DSP cycle count of the op (for the Gate C microbenchmark)  */
+  uint64_t cycles;     /* DSP cycle count of the op (never faked; -10 if unsupported)*/
 } s23_resp_hdr_t;
 /* ABI note: the response is written at the TAIL of the shared buffer
  * (offset len - sizeof(s23_resp_hdr_t)), never over the request. */

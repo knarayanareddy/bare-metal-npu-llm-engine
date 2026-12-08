@@ -50,7 +50,8 @@ bash tests/regression.sh # -Werror + sanitizer build + determinism + mechanism-m
 * The mini-model is compute-bound on a CPU, so absolute tok/s here says nothing about the phone. Use the analytic
   model in the web app for real-scale numbers; use this code to validate mechanisms and byte accounting.
 * Structural omissions vs Qwen4 (see the box above): treat performance conclusions as invalid.
-* No Hexagon code is included; nothing here has run on a phone.
+* No production Hexagon implementation is included — `../hexagon/` is a scaffold only (no
+  loadable skel, no HVX/HMX kernels); nothing here has run on a phone.
 
 ## Porting map (host → Hexagon v73)
 
