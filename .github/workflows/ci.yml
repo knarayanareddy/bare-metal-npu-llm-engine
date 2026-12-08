@@ -121,12 +121,14 @@ jobs:
       - name: install GHC 9.6.6 + cabal (ghcup; pinned pre-drift toolchain)
         run: |
           set -e
-          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org \
+          out=$(curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org \
             | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.6.6 \
-              BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 BOOTSTRAP_HASKELL_INSTALL_CABAL=1 sh
+              BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 BOOTSTRAP_HASKELL_INSTALL_CABAL=1 sh 2>&1) \
+            || { printf '%s\n' "$out" | tail -30 | sed 's/^/::error::ghcup-bootstrap: /'; exit 1; }
           echo "$HOME/.ghcup/bin" >> "$GITHUB_PATH"
-          ghc --version
-          cabal --version
+          out=$( (export PATH="$HOME/.ghcup/bin:$PATH"; ghc --version; cabal --version) 2>&1) \
+            || { printf '%s\n' "$out" | tail -10 | sed 's/^/::error::ghcup-verify: /'; exit 1; }
+          printf '%s\n' "$out"
       - name: build qaic (cabal)
         run: |
           set -e
