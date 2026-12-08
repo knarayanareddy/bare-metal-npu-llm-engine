@@ -37,6 +37,12 @@ jobs:
       NDK_VERSION: r27c   # pinned; recorded in DEVICE_READINESS.md
     steps:
       - uses: actions/checkout@v4
+      - name: pin CMake 3.x (NDK toolchains predate CMake 4 policy removals)
+        run: |
+          set -e
+          python3 -m pip install --user --quiet 'cmake<4'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/cmake" --version | head -1
       - name: install GHC + cabal (for qaic)
         run: |
           set -e
