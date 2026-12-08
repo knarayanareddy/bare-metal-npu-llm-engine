@@ -18,6 +18,14 @@ app/src/main/cpp/s23_jni.cpp      JNI bridge (nativeOpen/nativeGemm/nativeGdnSte
 CMakeLists.txt                    builds s23_spike + libs23_jni (NDK or host)
 build_spike.sh                    NDK/host builds with exact missing-dependency errors
 deploy_spike.sh                   adb push + run + --parity harness on the phone
+deploy_app.sh                     APK build/verify/install/selftest harness (app-UID
+                                  FastRPC evidence; no root workarounds)
+app/ + Gradle files               the minimum spike APK (Phase 5): S23Native.kt mirrors
+                                  the JNIEXPORT symbols (android/tests/jni_contract_test.sh
+                                  pins the names), MainActivity shows honest backend
+                                  state (LOCAL_REFERENCE / FASTRPC_UNAVAILABLE /
+                                  FASTRPC_READY) and raw JSON output. The CLI remains
+                                  the authoritative transport test.
 tests/s23_jni_syntax_test.sh      HOST verification (CI): stub-JNI syntax check, spike
                                   build + --local parity run against the skel dispatch
 tests/jni_stub/jni.h              minimal JNI surface for the syntax check only

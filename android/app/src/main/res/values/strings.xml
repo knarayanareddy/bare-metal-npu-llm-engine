@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S23 Spike</string>
+    <string name="device_info_fmt">Device: %1$s | SoC: %2$s | Build: %3$s</string>
+    <string name="state_fmt">Backend: %1$s | sessions: %2$d</string>
+    <string name="btn_open">OPEN (2 sessions)</string>
+    <string name="btn_close">CLOSE</string>
+    <string name="btn_ping">PING</string>
+    <string name="btn_gemm">GEMM parity</string>
+    <string name="btn_gdn">GDN parity</string>
+</resources>

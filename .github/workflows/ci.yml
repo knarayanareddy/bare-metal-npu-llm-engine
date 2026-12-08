@@ -229,6 +229,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: JNI syntax check + spike --local parity
         run: bash android/tests/s23_jni_syntax_test.sh
+      - name: JNI contract test (Kotlin externals vs JNIEXPORT symbols)
+        run: bash android/tests/jni_contract_test.sh
       - name: generated-ABI-only policy (no manual remote_handle64_invoke / scalar packing / URIs)
         run: bash android/tests/no_manual_abi_test.sh
       - name: cmake host build of the spike
