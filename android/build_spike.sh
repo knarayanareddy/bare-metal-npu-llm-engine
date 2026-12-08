@@ -29,10 +29,17 @@ NDK="${ANDROID_NDK_HOME:-}"
 [ -n "$NDK" ] || die "ANDROID_NDK_HOME is not set. Install the Android NDK (r28b recommended)
   https://developer.android.com/ndk/downloads  and export ANDROID_NDK_HOME=/path/to/ndk"
 [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || die "no android.toolchain.cmake under \$ANDROID_NDK_HOME=$NDK (is this really an NDK?)"
+command -v cmake >/dev/null 2>&1 || die "cmake not found"
+
+# The Hexagon SDK + qaic are required ONLY for the generated-IDL FastRPC mode (the
+# default). The local-reference mode is host-style dispatch cross-compiled for
+# AArch64 -- it never touches FastRPC and needs no licensed SDK. This lets ordinary
+# CI prove "Android built (AArch64)" without pretending device readiness.
+S23_FASTRPC_MODE="${S23_FASTRPC_MODE:-generated-idl}"
+if [ "$S23_FASTRPC_MODE" = "generated-idl" ]; then
 [ -n "${HEXAGON_SDK_ROOT:-}" ] || die "HEXAGON_SDK_ROOT is not set. Install the Qualcomm Hexagon SDK 6.7
   https://developer.qualcomm.com/software/hexagon-dsp-sdk  and export HEXAGON_SDK_ROOT=/path/to/sdk
   (libcdsprpc.so + headers are required; the skel needs it too -- see ../hexagon/build_skel.sh)"
-command -v cmake >/dev/null 2>&1 || die "cmake not found"
 
 # qaic (the IDL compiler) generates s23.h/s23_stub.c/s23_skel.c -- the device build
 # compiles the GENERATED stub and nothing else (see ../hexagon/skel/s23.idl).
@@ -45,15 +52,28 @@ fi
 [ -n "$QAIC" ] && [ -x "$QAIC" ] || die "qaic not found (looked in \$QAIC_EXECUTABLE and the SDK tools/ tree).
 The device build compiles the QAIC-GENERATED CPU stub from s23.idl; it will not fall
 back to a hand-written ABI. Use the SDK's qaic or build it from github.com/qualcomm/QAIC."
+QAIC_CMAKE_ARG="-DQAIC_EXECUTABLE=$QAIC"
+else
+  echo "note: S23_FASTRPC_MODE=local-reference -- building the AArch64 CLI with the in-process"
+  echo "      dispatch backend ONLY (no FastRPC). This is NOT device evidence."
+  QAIC_CMAKE_ARG=""
+fi
 
+echo "cmake configure (mode: $S23_FASTRPC_MODE) ..."
 cmake -B build -S . \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
-  -DQAIC_EXECUTABLE="$QAIC"
-cmake --build build -j
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  $QAIC_CMAKE_ARG
+JOBS=$(nproc 2>/dev/null || echo 4)
+[ "$JOBS" -gt 8 ] && JOBS=8
+echo "cmake build -j$JOBS ..."
+cmake --build build -j "$JOBS"
 
 echo
-echo "android build ok:"
+echo "android build ok (mode: $S23_FASTRPC_MODE):"
 echo "  build/s23_spike        (push with deploy_spike.sh)"
 echo "  build/libs23_jni.so    (app integration)"
-echo "  build/gen/s23_stub.c   (generated; the DSP half is built by ../hexagon/build_skel.sh)"
+if [ "$S23_FASTRPC_MODE" = "generated-idl" ]; then
+  echo "  build/gen/s23_stub.c   (generated; the DSP half is built by ../hexagon/build_skel.sh)"
+fi

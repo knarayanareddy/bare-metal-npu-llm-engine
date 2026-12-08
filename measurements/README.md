@@ -32,6 +32,40 @@ device list) and **refuses** to record a GPU run that silently fell back to CPU.
 4. **Thermals/LMK**: repeat (1) after 30 minutes of continuous load; log `dumpsys batterystats`
    and `logcat | grep lmkd` during a 10-minute streaming session.
 
+## Device evidence (PR 4)
+
+Every device claim links to a raw-evidence directory produced by the harnesses:
+
+```text
+tools/device_preflight.sh --out measurements/evidence/<utc>-<commit>/preflight.json
+    read-only device/toolchain inventory (adb state, model/SoC/fingerprint, ABIs,
+    /data free, battery, SELinux, FastRPC node probes AS THE SHELL USER, NDK/SDK/QAIC/
+    CMake versions, git commit+dirty, SHA-256 of every deployed artifact).
+    It never modifies the device. Shell-uid probe success does NOT imply ordinary
+    app-UID access.
+
+android/deploy_spike.sh --parity
+    staged device run with evidence capture per stage: artifact gate (x86 refused;
+    skel must be a Hexagon ELF) -> push -> probe/open/PING -> GEMM/GDN parity ->
+    evidence JSON (commit, artifact hashes, versions, device identity, unsigned-PD
+    result, backend, raw-file index). Any failed stage exits nonzero.
+    "DEVICE PARITY: PASS" is printed ONLY when tools/strict_parity_gate.py accepts
+    the captured record (rc=0, nonzero cycle counts, parity errors within threshold).
+
+tools/record_device_evidence.sh    (invoked by deploy_spike.sh)
+    writes evidence.json + a row in measurements/evidence/REPORT.md (the versioned
+    build/evidence report).
+```
+
+Each `evidence/<utc>-<commit>/` directory holds `preflight.json`, `ping.stdout`,
+`ping.stderr`, `parity.stdout`, `parity.stderr`, `logcat.tail`, and `evidence.json`
+(an index over those raw files -- never a substitute for them). `evidence.json` records
+`buffer_kind` expectations honestly: the device's own JSON says `"rpcmem"` only after a
+real rpcmem allocation succeeded; host/shim records say `"shim"` and are never device
+evidence. CI jobs distinguish host / NDK / SDK / hardware; the self-hosted
+`hexagon-sdk-build` and `s23-device` jobs report SKIPPED unless dispatched on runners
+that actually have the licensed SDK / the phone.
+
 ## Feeding the calculator
 
 Open the web report (`npm run dev`), pick the S23 preset, and set:

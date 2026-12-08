@@ -32,6 +32,14 @@ set(S23_COMMON_INCS
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp)
 
 if(ANDROID)
+  # S23_FASTRPC_MODE: "generated-idl" (the device default -- needs the licensed Hexagon
+  # SDK for libcdsprpc.so + qaic) or "local-reference" (AArch64 in-process dispatch, NO
+  # FastRPC -- lets ordinary CI prove "Android built" without pretending device readiness).
+  set(S23_FASTRPC_MODE "$ENV{S23_FASTRPC_MODE}")
+  if(NOT S23_FASTRPC_MODE)
+    set(S23_FASTRPC_MODE "generated-idl")
+  endif()
+  if(S23_FASTRPC_MODE STREQUAL "generated-idl")
   if(NOT DEFINED ENV{HEXAGON_SDK_ROOT})
     message(FATAL_ERROR "HEXAGON_SDK_ROOT is not set. The device build needs the Hexagon SDK "
                         "(libcdsprpc.so + headers). See ../DEVICE_READINESS.md.")
@@ -86,6 +94,13 @@ if(ANDROID)
   list(APPEND S23_COMMON_INCS ${S23_GEN})
   list(APPEND S23_COMMON_DEFS S23_USE_GENERATED_HEADER)
   set(S23_RPC_SOURCES ${S23_GEN_STUB})
+  else()
+    message(STATUS "S23_FASTRPC_MODE=${S23_FASTRPC_MODE}: AArch64 local-reference build "
+                   "(no FastRPC) -- NOT device evidence")
+    list(APPEND S23_COMMON_DEFS S23_HOST_TEST)
+    set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c)
+    add_custom_target(s23_idl_gen)
+  endif()
 else()
   list(APPEND S23_COMMON_DEFS S23_HOST_TEST)
   set(S23_RPC_SOURCES ${REPO_ROOT}/hexagon/skel/s23_impl.c)
@@ -101,8 +116,8 @@ add_dependencies(s23_spike s23_idl_gen)
 target_include_directories(s23_spike PRIVATE ${S23_COMMON_INCS})
 target_compile_definitions(s23_spike PRIVATE ${S23_COMMON_DEFS})
 target_link_libraries(s23_spike PRIVATE m)
-if(ANDROID)
-  target_link_libraries(s23_spike PRIVATE ${CDSPRPC_LIB})
+if(ANDROID AND S23_FASTRPC_MODE STREQUAL "generated-idl")
+  target_link_libraries(s23_spike PRIVATE ${CDSPRPC_LIB})   # the FastRPC runtime (SDK)
 endif()
 
 # --- s23_jni: Android bridge ---------------------------------------------------
@@ -114,6 +129,6 @@ add_dependencies(s23_jni s23_idl_gen)
 target_include_directories(s23_jni PRIVATE ${S23_COMMON_INCS})
 target_compile_definitions(s23_jni PRIVATE ${S23_COMMON_DEFS})
 target_link_libraries(s23_jni PRIVATE m log)
-if(ANDROID)
-  target_link_libraries(s23_jni PRIVATE ${CDSPRPC_LIB})
+if(ANDROID AND S23_FASTRPC_MODE STREQUAL "generated-idl")
+  target_link_libraries(s23_jni PRIVATE ${CDSPRPC_LIB})   # the FastRPC runtime (SDK)
 endif()

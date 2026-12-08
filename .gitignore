@@ -17,6 +17,9 @@ prototype/results/regression_probe.json
 prototype/results-scratch/
 tools/ufs_bench/tests/tmp/
 tools/ufs_bench/results/
+# device evidence: raw captured outputs + the generated report index (see
+# measurements/README.md). Committed only deliberately, never as test byproducts.
+measurements/evidence/
 android/build/
 android/build-host/
 hexagon/build/
