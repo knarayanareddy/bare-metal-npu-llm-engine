@@ -16,8 +16,8 @@
  *     nothing measured through it may be presented as device evidence.
  *
  * The buffer contract is the same in both backends (s23_iface.h): request at offset 0,
- * response at the tail. rpcmem for every CPU<->DSP buffer arrives in the next phase; the
- * device path here documents the seam it will plug into (see fastrpc_ring.h).
+ * response at the tail. Every CPU<->DSP buffer is SDK rpcmem via the shared wrapper
+ * (rpcmem_buffer.h); this header stays allocation-agnostic and only moves caller bytes.
  */
 #ifndef S23_RPC_H
 #define S23_RPC_H

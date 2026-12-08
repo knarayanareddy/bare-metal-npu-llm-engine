@@ -1,7 +1,15 @@
 # android/ — the CPU side of the minimum FastRPC spike
 
 ```
-app/src/main/cpp/fastrpc_ring.h   rpcmem ring (init/term, atomics, bounds, failure cleanup)
+app/src/main/cpp/rpcmem_buffer.h  the ONE shared-buffer abstraction: SDK rpcmem for every
+app/src/main/cpp/rpcmem_buffer.c  CPU<->DSP buffer (64-byte capacity rounding, logical
+                                  length vs padded capacity, fd validation, process-wide
+                                  rpcmem_init/deinit with a no-deinit-while-live rule).
+                                  Host tests use an explicit rpcmem shim (real API
+                                  signatures, tracked allocator pairing) and report
+                                  buffer_kind "shim" -- never "rpcmem".
+app/src/main/cpp/fastrpc_ring.h   rpcmem ring on the same wrapper (atomics, bounds,
+                                  failure cleanup)
 app/src/main/cpp/s23_rpc.h        one call seam: FastRPC (device) or local dispatch (host)
 app/src/main/cpp/s23_spike.cpp    CLI spike: --ping / --gemm / --gdn / --parity (device
                                   parity harness) -- preferred over an APK for bring-up

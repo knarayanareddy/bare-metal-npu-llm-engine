@@ -95,6 +95,7 @@ endif()
 # --- s23_spike: CLI probe ------------------------------------------------------
 add_executable(s23_spike
     app/src/main/cpp/s23_spike.cpp
+    app/src/main/cpp/rpcmem_buffer.c
     ${S23_RPC_SOURCES})
 add_dependencies(s23_spike s23_idl_gen)
 target_include_directories(s23_spike PRIVATE ${S23_COMMON_INCS})
@@ -107,6 +108,7 @@ endif()
 # --- s23_jni: Android bridge ---------------------------------------------------
 add_library(s23_jni SHARED
     app/src/main/cpp/s23_jni.cpp
+    app/src/main/cpp/rpcmem_buffer.c
     ${S23_RPC_SOURCES})
 add_dependencies(s23_jni s23_idl_gen)
 target_include_directories(s23_jni PRIVATE ${S23_COMMON_INCS})

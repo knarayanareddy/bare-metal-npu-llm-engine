@@ -23,10 +23,13 @@ mkdir -p build-host
 cc -O2 -Wall -Wextra -Werror -std=gnu11 -DS23_HOST_TEST \
     -I app/src/main/cpp -I ../hexagon/skel \
     -c ../hexagon/skel/s23_impl.c -o build-host/s23_impl.o
+cc -O2 -Wall -Wextra -Werror -std=gnu11 \
+    -I app/src/main/cpp \
+    -c app/src/main/cpp/rpcmem_buffer.c -o build-host/rpcmem_buffer.o
 $CC -O2 -Wall -Wextra -Werror -std=c++17 \
     -I app/src/main/cpp -I ../hexagon/skel \
     -o build-host/s23_spike_local \
-    app/src/main/cpp/s23_spike.cpp build-host/s23_impl.o -lm
+    app/src/main/cpp/s23_spike.cpp build-host/s23_impl.o build-host/rpcmem_buffer.o -lm
 ./build-host/s23_spike_local --local --parity
 ./build-host/s23_spike_local --local --ping 20
 ./build-host/s23_spike_local --local --gemm 12 128 3

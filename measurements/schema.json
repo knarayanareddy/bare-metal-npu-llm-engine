@@ -239,6 +239,40 @@
           "type": "string"
         }
       }
+    },
+    {
+      "title": "s23-spike-parity",
+      "description": "S23 spike dispatch record. buffer_kind is honest: \"rpcmem\" only after a real SDK rpcmem allocation succeeded (device build); host-test shim records say \"shim\". Device FastRPC results remain UNVERIFIED until attached-hardware evidence exists (see DEVICE_READINESS.md).",
+      "type": "object",
+      "required": [
+        "schema",
+        "backend",
+        "buffer_kind"
+      ],
+      "properties": {
+        "schema": {
+          "const": "s23-spike-parity"
+        },
+        "backend": {
+          "enum": [
+            "fastrpc-generated-idl",
+            "local-reference"
+          ]
+        },
+        "buffer_kind": {
+          "enum": [
+            "rpcmem",
+            "rpcmem-none",
+            "shim"
+          ],
+          "description": "rpcmem = real rpcmem alloc succeeded; shim = host test (never device evidence); rpcmem-none = device build without a successful rpcmem allocation yet."
+        },
+        "unsigned_pd_rc": {
+          "type": "integer",
+          "description": "return code of remote_session_control(DSPRPC_CONTROL_UNSIGNED_MODULE), -9999 when not attempted"
+        }
+      },
+      "additionalProperties": true
     }
   ]
 }

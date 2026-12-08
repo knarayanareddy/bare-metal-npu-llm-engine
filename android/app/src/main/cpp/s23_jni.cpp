@@ -19,6 +19,7 @@
 
 #include "s23_rpc.h"
 #include "fastrpc_ring.h"
+#include "rpcmem_buffer.h"
 #include "../../../../../hexagon/kernels/s23_fixture.h"
 
 #define S23_MAX_SESSIONS 4
@@ -95,21 +96,23 @@ Java_com_s23engine_s23_S23Native_nativeGemm(JNIEnv *env, jclass, jbyteArray jw, 
       env->GetArrayLength(jx) < xlen || env->GetArrayLength(jo) < olen) return -4;  /* S23_ERR_BOUNDS */
 
   uint64_t len = s23_fixture_gemm_bytes((uint32_t)rows, (uint32_t)K, (uint32_t)m);
-  uint8_t *buf = (uint8_t *)aligned_alloc(64, (size_t)len);
-  if (!buf) return -102;
+  s23_rpcmem_buf_t rmem;
+  if (s23_rpcmem_buf_init(&rmem, (size_t)len) != 0) return -102;   /* rpcmem: padded
+      capacity 64-byte rounded; the wire length below stays the LOGICAL len */
+  uint8_t *buf = (uint8_t *)rmem.ptr;
   memset(buf, 0, (size_t)len);
   s23_gemm_req_t *req = (s23_gemm_req_t *)buf;
   req->hdr.magic = S23_MAGIC; req->hdr.op = S23_OP_INT4_GEMM;
   req->rows = (uint32_t)rows; req->K = (uint32_t)K; req->m = (uint32_t)m; req->groups = groups;
   uint64_t off = (sizeof(s23_gemm_req_t) + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
   req->wdata_off = off;
-  if (place(&off, (uint64_t)wlen, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)wlen, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->wscales_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)slen * 2, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)slen * 2, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->x_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)xlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)xlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->out_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)olen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)olen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
 
   jbyte *w = env->GetByteArrayElements(jw, NULL);
   jshort *s = env->GetShortArrayElements(js, NULL);
@@ -128,7 +131,7 @@ Java_com_s23engine_s23_S23Native_nativeGemm(JNIEnv *env, jclass, jbyteArray jw, 
   env->ReleaseShortArrayElements(js, s, JNI_ABORT);
   env->ReleaseFloatArrayElements(jx, x, JNI_ABORT);
   env->ReleaseFloatArrayElements(jo, o, status == S23_OK ? 0 : JNI_ABORT);
-  free(buf);
+  s23_rpcmem_buf_destroy(&rmem);
   return status;
 }
 
@@ -151,31 +154,33 @@ Java_com_s23engine_s23_S23Native_nativeGdnStep(JNIEnv *env, jclass,
       env->GetArrayLength(jo) < vlen) return -4;
 
   uint64_t len = s23_fixture_gdn_bytes((uint32_t)nh, (uint32_t)dk);
-  uint8_t *buf = (uint8_t *)aligned_alloc(64, (size_t)len);
-  if (!buf) return -102;
+  s23_rpcmem_buf_t rmem;
+  if (s23_rpcmem_buf_init(&rmem, (size_t)len) != 0) return -102;   /* rpcmem: padded
+      capacity 64-byte rounded; the wire length below stays the LOGICAL len */
+  uint8_t *buf = (uint8_t *)rmem.ptr;
   memset(buf, 0, (size_t)len);
   s23_gdn_req_t *req = (s23_gdn_req_t *)buf;
   req->hdr.magic = S23_MAGIC; req->hdr.op = S23_OP_GDN_STEP;
   req->nh = (uint32_t)nh; req->dk = (uint32_t)dk;
   uint64_t off = (sizeof(s23_gdn_req_t) + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
   req->s_off = off;
-  if (place(&off, (uint64_t)slen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)slen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->q_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)vlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)vlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->k_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)vlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)vlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->v_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)vlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)vlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->b_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)hlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)hlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->a_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)hlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)hlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->dtb_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)hlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)hlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->alog_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)hlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)hlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
   req->o_off = (off + S23_ALIGN - 1) & ~(uint64_t)(S23_ALIGN - 1);
-  if (place(&off, (uint64_t)vlen * 4, len) != 0) { free(buf); return -4; }
+  if (place(&off, (uint64_t)vlen * 4, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }
 
   struct { jfloatArray a; jsize n; uint64_t off; } copy[] = {
     { js_, slen, req->s_off }, { jq, vlen, req->q_off }, { jk, vlen, req->k_off },
@@ -199,6 +204,6 @@ Java_com_s23engine_s23_S23Native_nativeGdnStep(JNIEnv *env, jclass,
   for (int i = 0; i < 8; i++)
     env->ReleaseFloatArrayElements(copy[i].a, elems[i], (status == S23_OK && i == 0) ? 0 : JNI_ABORT);
   env->ReleaseFloatArrayElements(jo, o, status == S23_OK ? 0 : JNI_ABORT);
-  free(buf);
+  s23_rpcmem_buf_destroy(&rmem);
   return status;
 }

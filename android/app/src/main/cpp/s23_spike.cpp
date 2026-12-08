@@ -29,6 +29,7 @@
 #include <time.h>
 
 #include "s23_rpc.h"
+#include "rpcmem_buffer.h"
 #include "../../../../../hexagon/kernels/s23_fixture.h"
 
 static int failures = 0;
@@ -57,21 +58,23 @@ static double now_ms(void) {
 
 static int ping_bench(s23_rpc_t *rpc, int iters, double *rtt_ms, uint64_t *cycles) {
   uint64_t len = 4096;
-  uint8_t *buf = (uint8_t *)aligned_alloc(64, (size_t)len);
-  if (!buf) return -1;
+  s23_rpcmem_buf_t rmem;                       /* DSP-bound buffer: SDK rpcmem only */
+  if (s23_rpcmem_buf_init(&rmem, (size_t)len) != 0) return -1;
+  uint8_t *buf = (uint8_t *)rmem.ptr;          /* offsets + response tail use len
+                                                * (LOGICAL), never the padded capacity */
   double t0 = now_ms();
   for (int i = 0; i < iters; i++) {
     memset(buf, 0, (size_t)len);
     s23_req_hdr_t *hdr = (s23_req_hdr_t *)buf;
     hdr->magic = S23_MAGIC; hdr->op = S23_OP_PING;
-    if (s23_rpc_call(rpc, buf, len) != 0) { free(buf); return -2; }
+    if (s23_rpc_call(rpc, buf, len) != 0) { s23_rpcmem_buf_destroy(&rmem); return -2; }
     s23_resp_hdr_t *resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
-    if (resp->status != S23_OK) { free(buf); return -3; }
-    if (resp->cycles == 0) { free(buf); return -4; }   /* never trust a zeroed cycle count */
+    if (resp->status != S23_OK) { s23_rpcmem_buf_destroy(&rmem); return -3; }
+    if (resp->cycles == 0) { s23_rpcmem_buf_destroy(&rmem); return -4; }   /* never trust a zeroed cycle count */
     *cycles = resp->cycles;
   }
   *rtt_ms = (now_ms() - t0) / iters;
-  free(buf);
+  s23_rpcmem_buf_destroy(&rmem);
   return 0;
 }
 
@@ -79,9 +82,13 @@ static int ping_bench(s23_rpc_t *rpc, int iters, double *rtt_ms, uint64_t *cycle
 static int gemm_check(s23_rpc_t *rpc, uint32_t rows, uint32_t K, uint32_t m,
                       double *err_out, uint64_t *cycles_out) {
   uint64_t len = s23_fixture_gemm_bytes(rows, K, m);
-  uint8_t *buf = (uint8_t *)aligned_alloc(64, (size_t)len);
-  uint8_t *ref = (uint8_t *)aligned_alloc(64, (size_t)len);
-  if (!buf || !ref) { free(buf); free(ref); return -1; }
+  s23_rpcmem_buf_t rmem;                       /* DSP-bound buffer: SDK rpcmem only */
+  if (s23_rpcmem_buf_init(&rmem, (size_t)len) != 0) return -1;
+  uint8_t *buf = (uint8_t *)rmem.ptr;          /* offsets + response tail use len
+                                                * (LOGICAL), never the padded capacity */
+  uint8_t *ref = (uint8_t *)aligned_alloc(64, (size_t)len);   /* reference copy: host
+                                                * memory, never sent to the DSP */
+  if (!ref) { s23_rpcmem_buf_destroy(&rmem); return -1; }
   s23_fixture_gemm(buf, len, rows, K, m, 42);
   memcpy(ref, buf, (size_t)len);
 
@@ -91,10 +98,10 @@ static int gemm_check(s23_rpc_t *rpc, uint32_t rows, uint32_t K, uint32_t m,
   ref_int4_gemm(ref + rq->wdata_off, (const uint16_t *)(ref + rq->wscales_off),
                 rows, K, (const float *)(ref + rq->x_off), m, (float *)(ref + rq->out_off));
 
-  if (s23_rpc_call(rpc, buf, len) != 0) { free(buf); free(ref); return -2; }
+  if (s23_rpc_call(rpc, buf, len) != 0) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -2; }
   s23_resp_hdr_t *resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
-  if (resp->status != S23_OK) { free(buf); free(ref); return -3; }
-  if (resp->cycles == 0) { free(buf); free(ref); return -4; }
+  if (resp->status != S23_OK) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -3; }
+  if (resp->cycles == 0) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -4; }
 
   const float *out = (const float *)(buf + rq->out_off);
   const float *exp = (const float *)(ref + rq->out_off);
@@ -102,19 +109,23 @@ static int gemm_check(s23_rpc_t *rpc, uint32_t rows, uint32_t K, uint32_t m,
   for (uint32_t i = 0; i < rows * m; i++) {
     double d = fabs((double)out[i] - (double)exp[i]);
     if (d > max_err) max_err = d;
-    if (!isfinite(out[i])) { free(buf); free(ref); return -5; }
+    if (!isfinite(out[i])) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -5; }
   }
   *err_out = max_err;
   *cycles_out = resp->cycles;
-  free(buf); free(ref);
+  s23_rpcmem_buf_destroy(&rmem); free(ref);
   return 0;
 }
 
 static int gdn_check(s23_rpc_t *rpc, uint32_t nh, uint32_t dk, double *err_out, uint64_t *cycles_out) {
   uint64_t len = s23_fixture_gdn_bytes(nh, dk);
-  uint8_t *buf = (uint8_t *)aligned_alloc(64, (size_t)len);
-  uint8_t *ref = (uint8_t *)aligned_alloc(64, (size_t)len);
-  if (!buf || !ref) { free(buf); free(ref); return -1; }
+  s23_rpcmem_buf_t rmem;                       /* DSP-bound buffer: SDK rpcmem only */
+  if (s23_rpcmem_buf_init(&rmem, (size_t)len) != 0) return -1;
+  uint8_t *buf = (uint8_t *)rmem.ptr;          /* offsets + response tail use len
+                                                * (LOGICAL), never the padded capacity */
+  uint8_t *ref = (uint8_t *)aligned_alloc(64, (size_t)len);   /* reference copy: host
+                                                * memory, never sent to the DSP */
+  if (!ref) { s23_rpcmem_buf_destroy(&rmem); return -1; }
   s23_fixture_gdn(buf, len, nh, dk, 7);
   memcpy(ref, buf, (size_t)len);
   const s23_gdn_req_t *rq = (const s23_gdn_req_t *)buf;
@@ -123,10 +134,10 @@ static int gdn_check(s23_rpc_t *rpc, uint32_t nh, uint32_t dk, double *err_out, 
                (const float *)(ref + rq->b_off), (const float *)(ref + rq->a_off),
                (const float *)(ref + rq->dtb_off), (const float *)(ref + rq->alog_off),
                nh, dk, (float *)(ref + rq->o_off));
-  if (s23_rpc_call(rpc, buf, len) != 0) { free(buf); free(ref); return -2; }
+  if (s23_rpc_call(rpc, buf, len) != 0) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -2; }
   s23_resp_hdr_t *resp = (s23_resp_hdr_t *)(buf + len - sizeof(s23_resp_hdr_t));
-  if (resp->status != S23_OK) { free(buf); free(ref); return -3; }
-  if (resp->cycles == 0) { free(buf); free(ref); return -4; }
+  if (resp->status != S23_OK) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -3; }
+  if (resp->cycles == 0) { s23_rpcmem_buf_destroy(&rmem); free(ref); return -4; }
   double max_err = 0;
   const float *o = (const float *)(buf + rq->o_off), *e = (const float *)(ref + rq->o_off);
   for (uint32_t i = 0; i < nh * dk; i++) {
@@ -141,7 +152,7 @@ static int gdn_check(s23_rpc_t *rpc, uint32_t nh, uint32_t dk, double *err_out, 
   }
   *err_out = max_err;
   *cycles_out = resp->cycles;
-  free(buf); free(ref);
+  s23_rpcmem_buf_destroy(&rmem); free(ref);
   return 0;
 }
 
@@ -201,7 +212,8 @@ int main(int argc, char **argv) {
     double rtt; uint64_t cycles = 0;
     int rc = ping_bench(&rpc, iters, &rtt, &cycles);
     if (rc != 0) { fprintf(stderr, "error: ping failed (rc %d)%s\n", rc, rc == -4 ? " -- zero cycle count" : ""); s23_rpc_close(&rpc); return 3; }
-    printf("{\"op\":\"ping\",\"iters\":%d,\"rtt_ms\":%.4f,\"dsp_cycles\":%llu}\n", iters, rtt, (unsigned long long)cycles);
+    printf("{\"op\":\"ping\",\"buffer_kind\":\"%s\",\"iters\":%d,\"rtt_ms\":%.4f,\"dsp_cycles\":%llu}\n",
+           s23_rpcmem_kind(), iters, rtt, (unsigned long long)cycles);
   } else if (!strcmp(cmd, "--gemm")) {
     if (argi + 2 >= argc) { usage(); return 1; }
     uint32_t rows = (uint32_t)atoi(argv[argi]), K = (uint32_t)atoi(argv[argi + 1]), m = (uint32_t)atoi(argv[argi + 2]);
@@ -211,7 +223,8 @@ int main(int argc, char **argv) {
     /* same-reference tolerance: exactly 0 on this scaffold (both sides run the scalar
      * reference kernel). A future HVX/HMX kernel is allowed the quant noise ceiling
      * (rel L2 ~7.4e-2, see tests/hexagon_parity). */
-    printf("{\"op\":\"gemm\",\"rows\":%u,\"K\":%u,\"m\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu}\n",
+    printf("{\"op\":\"gemm\",\"buffer_kind\":\"%s\",\"rows\":%u,\"K\":%u,\"m\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu}\n",
+           s23_rpcmem_kind(),
            rows, K, m, err, (unsigned long long)cycles);
     if (err > 1e-5) { fprintf(stderr, "error: reference parity exceeded (%g)\n", err); s23_rpc_close(&rpc); return 4; }
   } else if (!strcmp(cmd, "--gdn")) {
@@ -220,7 +233,8 @@ int main(int argc, char **argv) {
     double err = 0; uint64_t cycles = 0;
     int rc = gdn_check(&rpc, nh, dk, &err, &cycles);
     if (rc != 0) { fprintf(stderr, "error: gdn failed (rc %d)\n", rc); s23_rpc_close(&rpc); return 3; }
-    printf("{\"op\":\"gdn\",\"nh\":%u,\"dk\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu}\n",
+    printf("{\"op\":\"gdn\",\"buffer_kind\":\"%s\",\"nh\":%u,\"dk\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu}\n",
+           s23_rpcmem_kind(),
            nh, dk, err, (unsigned long long)cycles);
     if (err > 1e-5) { fprintf(stderr, "error: reference parity exceeded (%g)\n", err); s23_rpc_close(&rpc); return 4; }
   } else if (!strcmp(cmd, "--parity")) {
@@ -230,11 +244,11 @@ int main(int argc, char **argv) {
     rc |= ping_bench(&rpc, 100, &rtt, &pcyc);
     rc |= gemm_check(&rpc, 12, 128, 3, &gerr, &gcyc);
     rc |= gdn_check(&rpc, 2, 8, &derr, &dcyc);
-    printf("{\"schema\":\"s23-spike-parity\",\"backend\":\"%s\",\"unsigned_pd_rc\":%ld,"
+    printf("{\"schema\":\"s23-spike-parity\",\"backend\":\"%s\",\"buffer_kind\":\"%s\",\"unsigned_pd_rc\":%ld,"
            "\"ping_rtt_ms\":%.4f,\"ping_cycles\":%llu,"
            "\"gemm_max_abs_err\":%.3e,\"gemm_cycles\":%llu,"
            "\"gdn_max_abs_err\":%.3e,\"gdn_cycles\":%llu,\"rc\":%d}\n",
-           backend_name, unsigned_pd_rc,
+           backend_name, s23_rpcmem_kind(), unsigned_pd_rc,
            rtt, (unsigned long long)pcyc, gerr, (unsigned long long)gcyc,
            derr, (unsigned long long)dcyc, rc);
     if (rc != 0 || gerr > 1e-5 || derr > 1e-5) { s23_rpc_close(&rpc); return 4; }
