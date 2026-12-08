@@ -170,3 +170,32 @@ each traces to a named fix:
   (`decode_ready_frac` / `decode_inflight_frac` / `decode_demand_frac`) is now reported and
   the ready/in-flight split is explicitly documented as timing-dependent (only its invariant
   is regression-tested); stall seconds remain the ground-truth metric.
+
+## Execution notes (review-fix pass, Phases 0–5)
+
+The `github-repo-review.md` §9 minimum-work list was implemented as five phase commits
+(`76ae789`…`16c84a4` + hygiene amend). Behavior-relevant deltas:
+
+* **`fit_zipf` changed** (expert-ID-as-rank bug): the fitted `s` of any trace whose
+  popularity ordering differed from ID ordering was wrong (strongly skewed traces could fit
+  `s ≈ 0`). The fit now sorts counts by popularity; recorded analyses are invariant under
+  expert-ID permutation. Re-extract old traces before trusting their `zipf_s`.
+* **ufs_bench seeds changed**: each worker now draws from `base + 7919*i`, so queue-depth
+  runs issue independent random reads. Host MB/s numbers move slightly vs the old
+  correlated runs; nothing on device has been measured yet either way.
+* **ufs_bench is now strict**: `--direct 1` fails instead of silently going buffered. The
+  adb flow always uses the ARM64 `ufs_bench.android` (verified via readelf before push) and
+  rejects any result with `direct != 1`.
+* **Thermal labels are truthful**: `warm`/`throttled` passes only exist after real load
+  (`--thermal-load-cmd` / `--throttle-seconds`); the old always-"warm" mislabel is gone.
+* **Trace format gained a metadata row** (`meta.experts/layers/topk/model/revision`) and a
+  per-token `phase` field (`prefill`/`decode`); `extract_routing.py` refuses non-40-layer
+  traces unless `--expected-layers` overrides. Old traces without `meta` still load (the
+  expert count then falls back to `1 + max ID`, which undercounts never-firing experts —
+  re-record with `record_routing.py` to fix).
+* **The FastRPC spike now has real, host-tested dispatch** (bounds/alignment/shape checks,
+  real cycle counter, method table, fixtures); see `DEVICE_READINESS.md` for the exact
+  device blockers and the S23 command sequence. No HVX/HMX claim exists anywhere.
+* **A llama.cpp baseline runner exists** (`tools/llama_baseline/`, pinned commit
+  `7b9a6d7ec0d2`, flags verified against its README) with CPU-fallback detection; zero real
+  numbers are recorded yet.
