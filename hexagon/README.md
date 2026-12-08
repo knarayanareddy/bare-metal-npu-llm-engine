@@ -1,51 +1,41 @@
-# hexagon/ — the minimum Hexagon slice (Phase 5)
+# hexagon/ — the minimum Hexagon FastRPC spike (DSP side)
 
-The smallest DSP program that can answer the engineering questions of Gate C: can an int4
-expert GEMM and a GDN decode step run on the v73 HMX/HVX at useful efficiency, behind a
-FastRPC session, with numbers that match the host reference?
+The smallest DSP program that answers the Gate C questions: can an int4 expert GEMM and a
+GDN decode step run on the SM8550 cDSP (v73) at useful efficiency, behind a FastRPC
+session, with numbers that match the host reference?
 
 ```
-skel/s23_iface.h     CPU <-> DSP wire ABI (one header, both sides)
-skel/s23_skel.c      DSP dispatch + op bodies (calls kernels/ref_kernels.h)
-kernels/ref_kernels.h  shared numerical reference (validated on host by tests/hexagon_parity)
+skel/s23_iface.h      CPU <-> DSP wire ABI (one header, both sides)
+skel/s23_skel.c       hardened dispatch + real skel entry (__QAIC_SKEL(s23_invoke)) + op
+                      method table. Host-tested via tests/hexagon_parity/skel_host_test.
+skel/s23.idl          FastRPC interface for qaic-generated glue (optional; build_skel.sh)
+kernels/ref_kernels.h scalar REFERENCE kernels (REFERENCE_ONLY -- no HVX/HMX claim)
+kernels/s23_fixture.h seeded real-weight fixture shared by CPU + DSP (never uninitialized)
+build_skel.sh         Hexagon SDK 6.7 build: hexagon-clang -mv73, unsigned PD
 ```
 
-## What runs where
+## What is verified on the host (CI)
 
-| piece | host (CI today) | device (Phase 5 spike) |
-|---|---|---|
-| `kernels/ref_kernels.h` | `tests/hexagon_parity` proves it vs float64 | DSP op bodies must match it within tolerance |
-| `skel/s23_skel.c` | not compiled (needs SDK headers) | compiled into `libs23_skell.so` (unsigned PD) |
-| dispatch | — | via generated FastRPC stub (`s23_call`) |
+`make -C tests/hexagon_parity skel_host_test` compiles `s23_skel.c` in host mode and
+proves: fixture GEMM/GDN dispatch matches the reference kernels exactly; every
+bounds/alignment/shape/magic/opcode error is rejected with the right code; the response
+lands at the buffer tail; PING reports a non-zero cycle count. `android/tests/
+s23_jni_syntax_test.sh` additionally builds and runs the CPU-side spike end-to-end against
+this dispatch (`--local --parity`).
 
-## Build recipe (Hexagon SDK 6.7)
+## What is UNVERIFIED (needs the S23 + SDK)
 
-The llama.cpp snapdragon toolchain containers carry the whole cross-toolchain (Android NDK
-r28b + Hexagon SDK 6.7.0.0), which is the fastest way to get a working environment:
+Everything below this line has **not** been compiled or run in this environment (no Hexagon
+SDK, no device). The code paths exist and follow the community HTP library patterns
+(htp-ops-lib, ggml-hexagon), but until `build_skel.sh` and `deploy_spike.sh --parity`
+succeed on hardware there is **no device evidence**:
 
-```bash
-docker run -it --rm -u $(id -u) -v $(pwd):/workspace --platform linux/amd64 \
-  ghcr.io/snapdragon-toolchain/arm64-android:v0.8
-```
+1. `bash build_skel.sh` (needs `HEXAGON_SDK_ROOT`, Hexagon SDK 6.7; exact error messages
+   name the missing piece).
+2. `bash ../android/build_spike.sh` (needs `ANDROID_NDK_HOME`, `HEXAGON_SDK_ROOT`).
+3. `bash ../android/deploy_spike.sh --parity` (needs an authorized adb device).
 
-Then, inside the container (adapt to your SDK's skel/IDL template):
-
-1. Generate the FastRPC stub/skel from the interface (`s23_iface.h` is intentionally plain C;
-   either wrap it in an IDL or hand-roll `s23_open/s23_close/s23_call` as in htp-ops-lib).
-2. Build `s23_skel.c` + generated skel with `hexagon-clang` for v73
-   (`-mv73 -O2`), linking `libs23_skell.so` for the unsigned PD.
-3. Build the CPU side (`android/app/src/main/cpp`) with the NDK, linking `libcdsprpc.so`
-   and the generated stub.
-4. `adb push` both and run the parity harness on device: same inputs as
-   `tests/hexagon_parity/parity_test.c`, assert `max|dsp - reference| <= tol` and record
-   `resp->cycles` for the Gate C throughput check.
-
-## Spike exit criteria (Gate C)
-
-* `S23_OP_PING`: round-trip works with rpcmem buffers (sanity).
-* `S23_OP_INT4_GEMM`: matches `ref_int4_gemm` within 1e-3 abs; throughput ≥ 30% of HMX
-  FP16 peak on v73 at M ≥ 8.
-* `S23_OP_GDN_STEP`: matches `ref_gdn_step` within 1e-4 abs; state stays resident in VTCM.
-
-Only after these pass does the P4 streaming scheduler (UDMA double-buffered experts through
-the `fastrpc_ring`) get built.
+The dispatch measures cycles with `HAP_perf_get_pcycles()` on the device build and returns
+an explicit `-10` (never a fake zero) when no counter exists. The op bodies are scalar
+**reference** kernels; HVX/HMX replacements slot behind the same function boundaries and
+require their own device evidence before any acceleration claim.

@@ -17,3 +17,7 @@ prototype/results/regression_probe.json
 prototype/results-scratch/
 tools/ufs_bench/tests/tmp/
 tools/ufs_bench/results/
+android/build/
+android/build-host/
+hexagon/build/
+hexagon/gen/
