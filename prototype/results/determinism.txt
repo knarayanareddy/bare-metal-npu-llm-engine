@@ -1,0 +1,5 @@
+--cache-mb 1 --spec 0 --workers 1        44f009dfe44072a6
+--cache-mb 4 --spec 0 --workers 1        44f009dfe44072a6
+--cache-mb 4 --spec 1 --workers 4        44f009dfe44072a6
+--cache-mb 40 --spec 1 --workers 4       44f009dfe44072a6
+--cache-mb 400 --spec 1 --workers 2      44f009dfe44072a6

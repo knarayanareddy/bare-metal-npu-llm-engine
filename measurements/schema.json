@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "P1 device measurements for the bare-metal-npu-llm-engine feasibility model",
+  "oneOf": [
+    {
+      "title": "ufs-bench-result",
+      "type": "object",
+      "required": ["file", "size_mb", "read_kb", "qd", "seconds", "pattern", "direct", "mbps", "iops", "lat_mean_us", "lat_p50_us", "lat_p99_us", "ops"],
+      "properties": {
+        "file": { "type": "string" },
+        "size_mb": { "type": "integer" },
+        "read_kb": { "type": "integer", "description": "1792 = routed-expert size at real scale" },
+        "qd": { "type": "integer", "description": "queue depth (worker threads)" },
+        "seconds": { "type": "integer" },
+        "pattern": { "enum": ["rand", "seq"] },
+        "direct": { "type": "integer", "enum": [0, 1], "description": "1 = O_DIRECT (page-cache bypassed)" },
+        "mbps": { "type": "number" },
+        "iops": { "type": "number" },
+        "lat_mean_us": { "type": "number" },
+        "lat_p50_us": { "type": "number" },
+        "lat_p99_us": { "type": "number" },
+        "ops": { "type": "integer" },
+        "phase": { "enum": ["hot", "warm", "throttled"], "description": "added by run_ufs_bench.sh" },
+        "battery_c": { "type": "number", "description": "added by run_ufs_bench.sh" }
+      }
+    },
+    {
+      "title": "routing-curve",
+      "type": "object",
+      "required": ["tokens", "layers", "experts", "topk", "fit"],
+      "properties": {
+        "tokens": { "type": "integer" },
+        "layers": { "type": "integer" },
+        "experts": { "type": "integer" },
+        "topk": { "type": "number" },
+        "fit": {
+          "type": "object",
+          "required": ["zipf_s", "cache_efficiency", "curve"],
+          "properties": {
+            "zipf_s": { "type": "number", "description": "calculator: Expert routing skew" },
+            "cache_efficiency": { "type": "number", "description": "calculator: Cache efficiency (LRU vs oracle)" },
+            "oracle_hit_at_cache": { "type": "number" },
+            "lru_hit_at_cache": { "type": "number" },
+            "cache_frac_reported": { "type": "number" },
+            "curve": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["cache_frac", "oracle_hit", "lru_hit"],
+                "properties": {
+                  "cache_frac": { "type": "number" },
+                  "oracle_hit": { "type": "number" },
+                  "lru_hit": { "type": "number" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "title": "dram-bandwidth-result",
+      "type": "object",
+      "required": ["method", "dram_gbps"],
+      "properties": {
+        "method": { "type": "string", "description": "e.g. 'llama-bench weights-offload', 'UDMA ping-pong on cDSP'" },
+        "dram_gbps": { "type": "number", "description": "calculator: NPU-visible DRAM BW" },
+        "notes": { "type": "string" }
+      }
+    }
+  ]
+}
