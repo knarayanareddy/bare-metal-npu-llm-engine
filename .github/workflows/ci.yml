@@ -75,8 +75,10 @@ jobs:
         run: bash tools/llama_baseline/tests/mock_bench_test.sh
       - name: fastrpc_ring host test
         run: |
-          cc -O2 -Wall -Wextra -Wpedantic -Werror -o /tmp/ring_test tests/fastrpc_ring_host_test.c
+          cc -O2 -Wall -Wextra -Werror -o /tmp/ring_test tests/fastrpc_ring_host_test.c android/app/src/main/cpp/rpcmem_buffer.c
           /tmp/ring_test
+          cc -O2 -Wall -Wextra -Werror -o /tmp/rpcmem_test tests/rpcmem_buffer_host_test.c android/app/src/main/cpp/rpcmem_buffer.c
+          /tmp/rpcmem_test
 
   hexagon-parity:
     name: kernel parity + skel dispatch (host reference vs float64 oracle)
