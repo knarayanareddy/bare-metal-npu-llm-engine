@@ -1,0 +1,19 @@
+# Pinned toolchain matrix for the spike app. NDK r27c matches the CI pin
+# (.github/workflows/ci.yml ndk-build job + DEVICE_READINESS.md). AGP 8.7.x is the
+# documented-compatible pairing for NDK r27; do not bump without re-running the NDK
+# build. compileSdk/targetSdk 34 pairs with ANDROID_PLATFORM=android-28 (minSdk).
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+ndk = "27.2.12479018"   # r27c -- keep in sync with the CI pin
+minSdk = "28"
+compileSdk = "34"
+targetSdk = "34"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.13.1" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version = "1.7.0" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

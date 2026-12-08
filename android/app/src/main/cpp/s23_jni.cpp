@@ -20,6 +20,7 @@
 #include "s23_rpc.h"
 #include "fastrpc_ring.h"
 #include "rpcmem_buffer.h"
+#include "s23_ops.h"   /* shared PING/GEMM/GDN ops (identical to the CLI) */
 #include "../../../../../hexagon/kernels/s23_fixture.h"
 
 #define S23_MAX_SESSIONS 4
@@ -206,4 +207,64 @@ Java_com_s23engine_s23_S23Native_nativeGdnStep(JNIEnv *env, jclass,
   env->ReleaseFloatArrayElements(jo, o, status == S23_OK ? 0 : JNI_ABORT);
   s23_rpcmem_buf_destroy(&rmem);
   return status;
+}
+
+/* ---- UI helpers (Phase 5): same ops as the CLI, JSON in / JSON out ------------- */
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_s23engine_s23_S23Native_nativeBackend(JNIEnv *env, jclass) {
+  char out[128];
+  snprintf(out, sizeof out, "{\"backend\":\"%s\",\"buffer_kind\":\"%s\"}",
+           s23_ops_backend_name(), s23_rpcmem_kind());
+  return env->NewStringUTF(out);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_s23engine_s23_S23Native_nativePing(JNIEnv *env, jclass, jint iters, jint sessionId) {
+  char out[256];
+  if (!g_ctx.open || sessionId < 0 || sessionId >= g_ctx.n_sessions || iters < 1) {
+    snprintf(out, sizeof out, "{\"op\":\"ping\",\"rc\":-100}");
+    return env->NewStringUTF(out);
+  }
+  double rtt; uint64_t cyc = 0;
+  int rc = ping_bench(&g_ctx.rpc[sessionId], (int)iters, &rtt, &cyc);
+  snprintf(out, sizeof out,
+           "{\"op\":\"ping\",\"buffer_kind\":\"%s\",\"iters\":%d,\"rtt_ms\":%.4f,\"dsp_cycles\":%llu,\"rc\":%d}",
+           s23_rpcmem_kind(), (int)iters, rtt, (unsigned long long)cyc, rc);
+  return env->NewStringUTF(out);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_s23engine_s23_S23Native_nativeGemmParity(JNIEnv *env, jclass, jint rows, jint K,
+                                                  jint m, jint sessionId) {
+  char out[256];
+  if (!g_ctx.open || sessionId < 0 || sessionId >= g_ctx.n_sessions ||
+      rows <= 0 || K <= 0 || m <= 0 || K % 64 != 0) {
+    snprintf(out, sizeof out, "{\"op\":\"gemm\",\"rc\":-100}");
+    return env->NewStringUTF(out);
+  }
+  double err = -1; uint64_t cyc = 0;
+  int rc = gemm_check(&g_ctx.rpc[sessionId], (uint32_t)rows, (uint32_t)K, (uint32_t)m, &err, &cyc);
+  snprintf(out, sizeof out,
+           "{\"op\":\"gemm\",\"buffer_kind\":\"%s\",\"rows\":%u,\"K\":%u,\"m\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu,\"rc\":%d}",
+           s23_rpcmem_kind(), (unsigned)rows, (unsigned)K, (unsigned)m, err,
+           (unsigned long long)cyc, rc);
+  return env->NewStringUTF(out);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_s23engine_s23_S23Native_nativeGdnParity(JNIEnv *env, jclass, jint nh, jint dk,
+                                                 jint sessionId) {
+  char out[256];
+  if (!g_ctx.open || sessionId < 0 || sessionId >= g_ctx.n_sessions || nh <= 0 || dk <= 0) {
+    snprintf(out, sizeof out, "{\"op\":\"gdn\",\"rc\":-100}");
+    return env->NewStringUTF(out);
+  }
+  double err = -1; uint64_t cyc = 0;
+  int rc = gdn_check(&g_ctx.rpc[sessionId], (uint32_t)nh, (uint32_t)dk, &err, &cyc);
+  snprintf(out, sizeof out,
+           "{\"op\":\"gdn\",\"buffer_kind\":\"%s\",\"nh\":%u,\"dk\":%u,\"max_abs_err\":%.3e,\"dsp_cycles\":%llu,\"rc\":%d}",
+           s23_rpcmem_kind(), (unsigned)nh, (unsigned)dk, err,
+           (unsigned long long)cyc, rc);
+  return env->NewStringUTF(out);
 }

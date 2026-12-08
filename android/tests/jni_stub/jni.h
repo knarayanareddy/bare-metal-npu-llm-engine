@@ -22,12 +22,14 @@ struct _jarray : _jobject {};
 struct _jbyteArray : _jarray {};
 struct _jshortArray : _jarray {};
 struct _jfloatArray : _jarray {};
+struct _jstring : _jobject {};
 typedef _jobject *jobject;
 typedef _jclass *jclass;
 typedef _jarray *jarray;
 typedef _jbyteArray *jbyteArray;
 typedef _jshortArray *jshortArray;
 typedef _jfloatArray *jfloatArray;
+typedef _jstring *jstring;
 
 #define JNIEXPORT
 #define JNICALL
@@ -41,6 +43,7 @@ struct JNIEnvStub {
   void ReleaseByteArrayElements(jbyteArray, jbyte *, jint) {}
   void ReleaseShortArrayElements(jshortArray, jshort *, jint) {}
   void ReleaseFloatArrayElements(jfloatArray, jfloat *, jint) {}
+  jstring NewStringUTF(const char *) { return NULL; }
 };
 typedef struct JNIEnvStub JNIEnv;
 
