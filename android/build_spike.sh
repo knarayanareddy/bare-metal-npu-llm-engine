@@ -74,5 +74,6 @@ echo
 echo "android build ok (mode: $S23_FASTRPC_MODE):"
 echo "  build/s23_spike        (push with deploy_spike.sh)"
 echo "  build/libs23_jni.so    (app integration)"
-[ "$S23_FASTRPC_MODE" = "generated-idl" ] \
-  && echo "  build/gen/s23_stub.c   (generated; the DSP half is built by ../hexagon/build_skel.sh)"
+if [ "$S23_FASTRPC_MODE" = "generated-idl" ]; then
+  echo "  build/gen/s23_stub.c   (generated; the DSP half is built by ../hexagon/build_skel.sh)"
+fi
