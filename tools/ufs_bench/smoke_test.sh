@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Host smoke test for ufs_bench (CI): small file, short run, JSON must parse and be sane.
+# Also regression-tests the Phase 1 safety properties: distinct per-worker seeds and
+# strict-mode refusal of buffered I/O.
 set -euo pipefail
 cd "$(dirname "$0")"
 make -s ufs_bench
@@ -16,6 +18,17 @@ assert r["lat_p50_us"] <= r["lat_p99_us"], r
 print("ufs_bench smoke ok:", {k: r[k] for k in ("mbps", "iops", "lat_p50_us", "lat_p99_us")})
 EOF
 
+# -- distinct per-worker seeds (base + 7919*i), and the seed is user-controllable
+./ufs_bench --file "$TMP/ufs.bin" --size-mb 64 --read-kb 1792 --threads 4 --seconds 1 --seed 100 --json > "$TMP/seeds.json"
+python3 - "$TMP/seeds.json" << 'EOF'
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["seed"] == 100, r
+assert r["worker_seeds"] == [100, 8019, 15938, 23857], r["worker_seeds"]
+assert len(set(r["worker_seeds"])) == len(r["worker_seeds"]), "worker seeds are not distinct"
+print("ufs_bench seed smoke ok:", r["worker_seeds"])
+EOF
+
 # sequential sanity: seq reads must be at least as fast as random on any real filesystem
 ./ufs_bench --file "$TMP/ufs.bin" --size-mb 64 --read-kb 1792 --threads 1 --seconds 1 --pattern seq --json > "$TMP/seq.json"
 python3 - "$TMP/seq.json" << 'EOF'
@@ -24,3 +37,26 @@ r = json.load(open(sys.argv[1]))
 assert r["mbps"] > 0, r
 print("ufs_bench seq smoke ok:", r["mbps"], "MB/s")
 EOF
+
+# -- strict mode refuses buffered I/O when O_DIRECT is unavailable (tmpfs usually rejects it)
+if ./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --seconds 1 --json > "$TMP/strict.json" 2> "$TMP/strict.err"; then
+  # this filesystem supports O_DIRECT -> strict run succeeded; still assert direct was honored
+  python3 -c "import json,sys; r=json.load(open('$TMP/strict.json')); assert r['direct']==1, r; print('ufs_bench strict-direct ok: O_DIRECT available here, honored')"
+else
+  rc=$?
+  [ "$rc" = 2 ] || { echo "strict mode exited $rc (want 2)"; exit 1; }
+  grep -q "Refusing to run buffered" "$TMP/strict.err" || { echo "missing refusal message"; cat "$TMP/strict.err"; exit 1; }
+  [ ! -s "$TMP/strict.json" ] || { echo "strict mode must not emit JSON"; exit 1; }
+  echo "ufs_bench strict-direct ok: refused buffered fallback (exit 2)"
+fi
+# explicit fallback is allowed but reported as direct: 0
+./ufs_bench --file /dev/shm/ufs_strict.bin --size-mb 8 --direct 1 --allow-buffered-fallback --seconds 1 --json 2>/dev/null > "$TMP/fallback.json" || true
+python3 - "$TMP/fallback.json" << 'EOF'
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["direct"] == 0, r   # honest reporting when the fallback is explicitly allowed
+print("ufs_bench fallback reporting ok: direct = 0")
+EOF
+
+rm -f /dev/shm/ufs_strict.bin
+echo "ufs_bench: all smoke tests passed"
