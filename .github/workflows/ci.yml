@@ -92,7 +92,7 @@ jobs:
           set -e
           cd android
           S23_FASTRPC_MODE=local-reference bash -x build_spike.sh --ndk > /tmp/ndk-build.log 2>&1 \
-            || { python3 -c 'print("::error::ndk-full-log::" + open("/tmp/ndk-build.log").read())'; exit 1; }
+            || { python3 -c 'import sys; t=open("/tmp/ndk-build.log").read(); sys.stdout.write("::error::ndk-full-log::"+t.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'; echo; exit 1; }
           tail -4 /tmp/ndk-build.log
       - name: AArch64 ELF verification
         run: |
