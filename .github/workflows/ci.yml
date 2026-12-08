@@ -107,7 +107,16 @@ jobs:
     name: IDL generation (qaic from public source) + implementation signature match
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # GHC 9.6.6-era toolchain (liftM etc. still in base; QAIC predates the 9.14 API
+    # drift). The container also avoids downloads.haskell.org (ghcup bootstrap proved
+    # unreliable from these runners).
+    container: haskell:9.6.6
     steps:
+      - name: install git (container is minimal)
+        run: |
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
       - name: fetch QAIC and fastrpc (public sources, pinned)
         run: |
@@ -118,19 +127,8 @@ jobs:
           git -C /tmp/fastrpc-src checkout cee3789f0dad7238908acf3c6fded7d17a71ba6a
           echo "QAIC pin: $(git -C /tmp/qaic-src rev-parse HEAD)"
           echo "fastrpc pin: $(git -C /tmp/fastrpc-src rev-parse HEAD)"
-      - name: install GHC 9.6.6 + cabal (ghcup; pinned pre-drift toolchain)
-        run: |
-          set -e
-          out=$(curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org \
-            | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.6.6 \
-              BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 BOOTSTRAP_HASKELL_INSTALL_CABAL=1 sh 2>&1) \
-            || { printf '%s\n' "$out" | grep -iE 'error|fatal|not found|missing|unable|refused|denied|no such' | head -15 | sed 's/^/::error::ghcup-err: /'
-                 printf '%s\n' "$out" | head -15 | sed 's/^/::error::ghcup-head: /'
-                 printf '%s\n' "$out" | tail -15 | sed 's/^/::error::ghcup-tail: /'; exit 1; }
-          echo "$HOME/.ghcup/bin" >> "$GITHUB_PATH"
-          out=$( (export PATH="$HOME/.ghcup/bin:$PATH"; ghc --version; cabal --version) 2>&1) \
-            || { printf '%s\n' "$out" | tail -10 | sed 's/^/::error::ghcup-verify: /'; exit 1; }
-          printf '%s\n' "$out"
+          ghc --version
+          cabal --version
       - name: build qaic (cabal)
         run: |
           set -e
