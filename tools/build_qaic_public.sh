@@ -85,6 +85,7 @@ for cfile, mod in pairs:
         f.write("source = concat $\n")
         for i, line in enumerate(body):
             f.write("\t%s \"%s\"\n" % ("[ " if i == 0 else ", ", hs_escape(line)))
+        f.write("\t]\n")
     print("  reconstructed", outp)
 EOF
 fi
