@@ -5,52 +5,213 @@
     {
       "title": "ufs-bench-result",
       "type": "object",
-      "required": ["file", "size_mb", "read_kb", "qd", "seconds", "pattern", "direct", "mbps", "iops", "lat_mean_us", "lat_p50_us", "lat_p99_us", "ops"],
+      "required": [
+        "file",
+        "size_mb",
+        "read_kb",
+        "qd",
+        "seconds",
+        "pattern",
+        "direct",
+        "mbps",
+        "iops",
+        "lat_mean_us",
+        "lat_p50_us",
+        "lat_p99_us",
+        "ops"
+      ],
       "properties": {
-        "file": { "type": "string" },
-        "size_mb": { "type": "integer" },
-        "read_kb": { "type": "integer", "description": "1792 = routed-expert size at real scale" },
-        "qd": { "type": "integer", "description": "queue depth (worker threads)" },
-        "seconds": { "type": "integer" },
-        "pattern": { "enum": ["rand", "seq"] },
-        "direct": { "type": "integer", "enum": [0, 1], "description": "1 = O_DIRECT (page-cache bypassed)" },
-        "mbps": { "type": "number" },
-        "iops": { "type": "number" },
-        "lat_mean_us": { "type": "number" },
-        "lat_p50_us": { "type": "number" },
-        "lat_p99_us": { "type": "number" },
-        "ops": { "type": "integer" },
-        "phase": { "enum": ["hot", "warm", "throttled"], "description": "added by run_ufs_bench.sh" },
-        "battery_c": { "type": "number", "description": "added by run_ufs_bench.sh" }
+        "file": {
+          "type": "string"
+        },
+        "size_mb": {
+          "type": "integer"
+        },
+        "read_kb": {
+          "type": "integer",
+          "description": "1792 = routed-expert size at real scale"
+        },
+        "qd": {
+          "type": "integer",
+          "description": "queue depth (worker threads)"
+        },
+        "seconds": {
+          "type": "integer"
+        },
+        "pattern": {
+          "enum": [
+            "rand",
+            "seq"
+          ]
+        },
+        "direct": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "description": "1 = O_DIRECT (page-cache bypassed)"
+        },
+        "mbps": {
+          "type": "number"
+        },
+        "iops": {
+          "type": "number"
+        },
+        "lat_mean_us": {
+          "type": "number"
+        },
+        "lat_p50_us": {
+          "type": "number"
+        },
+        "lat_p99_us": {
+          "type": "number"
+        },
+        "ops": {
+          "type": "integer"
+        },
+        "phase": {
+          "enum": [
+            "hot",
+            "post_load",
+            "sustained_load",
+            "throttled"
+          ],
+          "description": "added by run_ufs_bench.sh; hot = no load, post_load = after a proven load, sustained_load = after a long proven load; 'throttled' is used ONLY when the documented throttle criterion was met (see throttle_criterion)"
+        },
+        "battery_c_before": {
+          "type": "number",
+          "description": "battery temperature before the measurement (C); added by run_ufs_bench.sh"
+        },
+        "battery_c_after": {
+          "type": "number",
+          "description": "battery temperature after the measurement (C)"
+        },
+        "battery_c_before_load": {
+          "type": "number",
+          "description": "battery temperature before the thermal load"
+        },
+        "battery_c_after_load": {
+          "type": "number",
+          "description": "battery temperature after the thermal load (throttle criterion input)"
+        },
+        "load_mode": {
+          "enum": [
+            "none",
+            "cpu",
+            "ufs",
+            "both",
+            "device-cmd"
+          ],
+          "description": "how the thermal load was generated ON THE DEVICE"
+        },
+        "load_seconds_requested": {
+          "type": "number"
+        },
+        "load_seconds_actual": {
+          "type": "number",
+          "description": "measured load duration from the JSON completion record, not the requested value"
+        },
+        "load_completed": {
+          "type": "boolean",
+          "description": "the load JSON completion record proves the load ran for the requested duration"
+        },
+        "load_note": {
+          "type": "string",
+          "description": "for device-cmd: recorded PID and completion code"
+        },
+        "thermal_zones": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "documented subset of dumpsys thermalservice (Temperature{...} records and status lines)"
+        },
+        "throttle_criterion": {
+          "type": "string",
+          "description": "present only on 'throttled' rows: the measured criterion that justified the label, e.g. battery_c_after_load=41.2>=40"
+        },
+        "device_model": {
+          "type": "string"
+        },
+        "device_serial": {
+          "type": "string"
+        },
+        "android_version": {
+          "type": "string"
+        },
+        "device_fingerprint": {
+          "type": "string"
+        }
       }
     },
     {
       "title": "routing-curve",
       "type": "object",
-      "required": ["tokens", "layers", "experts", "topk", "fit"],
+      "required": [
+        "tokens",
+        "layers",
+        "experts",
+        "topk",
+        "fit"
+      ],
       "properties": {
-        "tokens": { "type": "integer" },
-        "layers": { "type": "integer" },
-        "experts": { "type": "integer" },
-        "topk": { "type": "number" },
+        "tokens": {
+          "type": "integer"
+        },
+        "layers": {
+          "type": "integer"
+        },
+        "experts": {
+          "type": "integer"
+        },
+        "topk": {
+          "type": "number"
+        },
         "fit": {
           "type": "object",
-          "required": ["zipf_s", "cache_efficiency", "curve"],
+          "required": [
+            "zipf_s",
+            "cache_efficiency",
+            "curve"
+          ],
           "properties": {
-            "zipf_s": { "type": "number", "description": "calculator: Expert routing skew" },
-            "cache_efficiency": { "type": "number", "description": "calculator: Cache efficiency (LRU vs oracle)" },
-            "oracle_hit_at_cache": { "type": "number" },
-            "lru_hit_at_cache": { "type": "number" },
-            "cache_frac_reported": { "type": "number" },
+            "zipf_s": {
+              "type": "number",
+              "description": "calculator: Expert routing skew"
+            },
+            "cache_efficiency": {
+              "type": "number",
+              "description": "calculator: Cache efficiency (LRU vs oracle)"
+            },
+            "oracle_hit_at_cache": {
+              "type": "number"
+            },
+            "lru_hit_at_cache": {
+              "type": "number"
+            },
+            "cache_frac_reported": {
+              "type": "number"
+            },
             "curve": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["cache_frac", "oracle_hit", "lru_hit"],
+                "required": [
+                  "cache_frac",
+                  "oracle_hit",
+                  "lru_hit"
+                ],
                 "properties": {
-                  "cache_frac": { "type": "number" },
-                  "oracle_hit": { "type": "number" },
-                  "lru_hit": { "type": "number" }
+                  "cache_frac": {
+                    "type": "number"
+                  },
+                  "oracle_hit": {
+                    "type": "number"
+                  },
+                  "lru_hit": {
+                    "type": "number"
+                  }
                 }
               }
             }
@@ -61,11 +222,22 @@
     {
       "title": "dram-bandwidth-result",
       "type": "object",
-      "required": ["method", "dram_gbps"],
+      "required": [
+        "method",
+        "dram_gbps"
+      ],
       "properties": {
-        "method": { "type": "string", "description": "e.g. 'llama-bench weights-offload', 'UDMA ping-pong on cDSP'" },
-        "dram_gbps": { "type": "number", "description": "calculator: NPU-visible DRAM BW" },
-        "notes": { "type": "string" }
+        "method": {
+          "type": "string",
+          "description": "e.g. 'llama-bench weights-offload', 'UDMA ping-pong on cDSP'"
+        },
+        "dram_gbps": {
+          "type": "number",
+          "description": "calculator: NPU-visible DRAM BW"
+        },
+        "notes": {
+          "type": "string"
+        }
       }
     }
   ]

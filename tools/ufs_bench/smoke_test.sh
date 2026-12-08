@@ -70,5 +70,30 @@ else:
 EOF
 fi
 
+# ---- --thermal-load generator: JSON completion record, strict O_DIRECT in ufs mode ----
+echo "== thermal-load generator =="
+./ufs_bench --thermal-load --mode cpu --seconds 1 --threads 2 --json > "$TMP/load_cpu.json"
+python3 -c "
+import json
+r = json.load(open('$TMP/load_cpu.json'))
+assert r['op'] == 'thermal_load' and r['mode'] == 'cpu', r
+assert r['completed'] is True and r['seconds_actual'] >= 1.0, r
+assert int(r['checksum'], 16) != 0 and r['ops'] > 0, r
+print('ufs_bench thermal-load cpu ok: completed with nonzero checksum')"
+# ufs/both modes touch O_DIRECT -- kernel-dependent on tmpfs, so derive from the probe
+if ./ufs_bench --file "$TMP/load.bin" --size-mb 16 --thermal-load --mode both --seconds 1 --threads 1 \
+     --json > "$TMP/load_both.json" 2> "$TMP/load_both.err"; then
+  python3 -c "
+import json
+r = json.load(open('$TMP/load_both.json'))
+assert r['mode'] == 'both' and r['completed'] is True and r['direct'] == 1, r
+print('ufs_bench thermal-load both ok: O_DIRECT available here, honored')"
+else
+  rc=$?
+  [ "$rc" = 2 ] || { echo "thermal-load both exit $rc (want 2 on O_DIRECT refusal)"; exit 1; }
+  grep -q "refusing to generate buffered" "$TMP/load_both.err" || { echo "missing load refusal message"; cat "$TMP/load_both.err"; exit 1; }
+  echo "ufs_bench thermal-load strict ok: refused buffered 'load' where O_DIRECT is unavailable"
+fi
+
 rm -f /dev/shm/ufs_strict.bin
 echo "ufs_bench: all smoke tests passed"
